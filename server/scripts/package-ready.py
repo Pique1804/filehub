@@ -57,8 +57,11 @@ def main():
         apk_bytes, apk_metadata, version = verified_apk(app)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(f'APK verification failed: {error}')
-    expected=json.loads((repo/'server/release.json').read_text())['version']
-    if version.get('versionName')!=expected:parser.error('APK version differs from the source release')
+    release_config = json.loads((repo/'server/release.json').read_text())
+    expected = release_config['version']
+    expected_android = release_config.get('androidVersion', expected)
+    if version.get('versionName') != expected_android:
+        parser.error('APK version differs from the Android version declared for this release')
     manifest_path=Path(args.server_manifest) if args.server_manifest else binary.parent/'filehub-build.json'
     if not manifest_path.is_file():parser.error('Verified server build manifest required; old prebuilt binary cannot carry source fixes')
     manifest=json.loads(manifest_path.read_text())
@@ -88,8 +91,13 @@ def main():
         parser.error('Android manifest requires a full source commit hash')
     if android_commit != commit:
         reusable = args.reuse_release_artifacts and android_commit == build_commit
+        if expected_android != expected:
+            ancestor = subprocess.run(['git', 'merge-base', '--is-ancestor', android_commit, commit], cwd=repo)
+            same_android = subprocess.run(
+                ['git', 'diff', '--quiet', android_commit, commit, '--', 'android/'], cwd=repo)
+            reusable = ancestor.returncode == 0 and same_android.returncode == 0
         if not reusable:
-            parser.error('Android build must match the release commit or the verified base release')
+            parser.error('Android build does not match the release or its unchanged Android sources')
     files={}
     for folder in ('server/distribution/prebuilt','server/host-storage'):
         for path in (repo/folder).rglob('*'):

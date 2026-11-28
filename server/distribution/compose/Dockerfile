@@ -20,7 +20,7 @@ FROM debian:bookworm-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates ffmpeg libcrypt1 nginx python3 rsync tesseract-ocr tesseract-ocr-rus \
+        ca-certificates ffmpeg libcrypt1 libvips-tools nginx python3 rsync tesseract-ocr tesseract-ocr-rus util-linux \
     && rm -rf /var/lib/apt/lists/*
 
 ARG FILEHUB_MEDIA_TOOLS=0
@@ -28,7 +28,7 @@ RUN case "$FILEHUB_MEDIA_TOOLS" in \
       0) ;; \
       1) apt-get update \
          && apt-get install -y --no-install-recommends \
-             libvips-tools libreoffice-calc libreoffice-impress libreoffice-writer poppler-utils \
+             libreoffice-calc libreoffice-impress libreoffice-writer poppler-utils \
          && rm -rf /var/lib/apt/lists/* ;; \
       *) echo 'FILEHUB_MEDIA_TOOLS must be 0 or 1' >&2; exit 1 ;; \
     esac

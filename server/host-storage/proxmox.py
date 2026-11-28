@@ -82,7 +82,7 @@ def main():
     shutil.copy2(config_path,backup/(ct+'.conf'))
     if previous:shutil.copy2(marker,backup/marker.name)
     package_verifiers=' && command -v apksigner && command -v aapt' if not existing else ''
-    dependencies_ready=subprocess.run(guest(['sh','-c','command -v python3 && command -v nginx && command -v nft && command -v ffmpeg && command -v tesseract && command -v vipsthumbnail && command -v rsync'+package_verifiers]),stdout=subprocess.DEVNULL).returncode==0
+    dependencies_ready=subprocess.run(guest(['sh','-c','command -v python3 && command -v nginx && command -v nft && command -v ffmpeg && command -v tesseract && command -v vipsthumbnail && command -v vipsheader && command -v prlimit && command -v rsync'+package_verifiers]),stdout=subprocess.DEVNULL).returncode==0
     if args.install_dependencies and not dependencies_ready:
         nginx_existed=subprocess.run(guest(['sh','-c','command -v nginx']),stdout=subprocess.DEVNULL).returncode==0
         extra_packages=['apksigner','aapt'] if package_verifiers else []

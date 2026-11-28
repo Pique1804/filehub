@@ -1,7 +1,8 @@
 {
-  "version": "1.40.25",
+  "version": "1.40.26",
+  "androidVersion": "1.40.25",
   "releaseDate": "2026-11-29",
   "changes": [
-    "Fix Android background photo backup failing with ForegroundServiceStartNotAllowedException on Android 12+ when the app is closed"
+    "Fix missing thumbnails for camera JPEGs up to 200 megapixels"
   ]
 }

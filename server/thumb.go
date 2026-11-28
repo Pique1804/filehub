@@ -62,6 +62,7 @@ var imageThumbWorker = make(chan struct{}, 1)
 const (
 	maxThumbnailInput  = 64 << 20
 	maxNativePixels    = 100_000_000
+	maxJPEGThumbPixels = 200_000_000 // libvips can shrink large camera JPEGs during decoding.
 	maxGoDecoderPixels = 20_000_000
 )
 
@@ -76,7 +77,7 @@ func limitedVips(ctx context.Context, program string, args ...string) *exec.Cmd 
 	return cmd
 }
 
-func nativeImageThumb(ctx context.Context, input []byte, extension string, maxDim int) ([]byte, error) {
+func nativeImageThumb(ctx context.Context, input []byte, extension string, maxDim, pixelBudget int) ([]byte, error) {
 	dir, err := os.MkdirTemp(thumbDir, ".decode-")
 	if err != nil {
 		return nil, err
@@ -97,7 +98,7 @@ func nativeImageThumb(ctx context.Context, input []byte, extension string, maxDi
 			return nil, err
 		}
 	}
-	if !validThumbnailDimensions(dimensions[0], dimensions[1], maxNativePixels) {
+	if !validThumbnailDimensions(dimensions[0], dimensions[1], pixelBudget) {
 		return nil, errors.New("image exceeds thumbnail pixel limit")
 	}
 	cmd := limitedVips(ctx, vipsPath, source, "-s", fmt.Sprintf("%dx%d", maxDim, maxDim),
@@ -272,12 +273,16 @@ func buildThumb(ctx context.Context, full string, st os.FileInfo, maxDim int, op
 	if err != nil || len(input) > maxThumbnailInput {
 		return nil, errors.New("thumbnail input exceeds byte limit")
 	}
-	config, _, configErr := image.DecodeConfig(bytes.NewReader(input))
-	if configErr == nil && !validThumbnailDimensions(config.Width, config.Height, maxNativePixels) {
+	config, format, configErr := image.DecodeConfig(bytes.NewReader(input))
+	pixelBudget := maxNativePixels
+	if configErr == nil && format == "jpeg" {
+		pixelBudget = maxJPEGThumbPixels
+	}
+	if configErr == nil && !validThumbnailDimensions(config.Width, config.Height, pixelBudget) {
 		return nil, errors.New("image exceeds thumbnail pixel limit")
 	}
 	if vipsPath != "" && vipsHeaderPath != "" && prlimitPath != "" && ctx.Err() == nil {
-		if data, err := nativeImageThumb(ctx, input, strings.ToLower(filepath.Ext(full)), maxDim); err == nil && len(data) > 0 {
+		if data, err := nativeImageThumb(ctx, input, strings.ToLower(filepath.Ext(full)), maxDim, pixelBudget); err == nil && len(data) > 0 {
 			_ = os.WriteFile(cachePath, data, 0o644)
 			return data, nil
 		}

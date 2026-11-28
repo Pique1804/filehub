@@ -27,8 +27,10 @@ SUPPORTED_INSTALLATIONS = {
     ("1.40.22", 72): "93581dbdc90ac655e91ccf0848f461bec06c93e6f6396a6e39ab8f137c817724",
     ("1.40.23", 73): "d32f6a8e1de6944f07b610529cb5ab69d73f6df2b7d76e5c840d91aa9ac0d3f0",
     ("1.40.24", 74): "be986e4ee02411c6a6a0fc0b5a11b90ef2af077e0b426c4e1ab0ef8cec48144d",
+    ("1.40.25", 75): "be986e4ee02411c6a6a0fc0b5a11b90ef2af077e0b426c4e1ab0ef8cec48144d",
 }
-NEW_VERSION = "1.40.25"
+NEW_VERSION = "1.40.26"
+NEW_APP_VERSION = "1.40.25"
 NEW_APP_CODE = 75
 
 
@@ -143,10 +145,10 @@ def main():
     database = upgrade.plain(state / "index.db")
     new_build = json.loads(upgrade.plain(package / "filehub-build.json").read_bytes())
     _, _, new_app = verified_apk(package / "app")
-    if (new_build.get("version") != NEW_VERSION or new_app.get("versionName") != NEW_VERSION
+    if (new_build.get("version") != NEW_VERSION or new_app.get("versionName") != NEW_APP_VERSION
             or upgrade.sha(upgrade.plain(package / "filehub")) != new_build.get("binarySha256")
             or new_app.get("versionCode") != NEW_APP_CODE):
-        raise upgrade.Refuse(f"Server and signed APK must belong to the {NEW_VERSION} release")
+        raise upgrade.Refuse(f"Expected server {NEW_VERSION} and signed APK {NEW_APP_VERSION}")
     files = [(upgrade.plain(package / name), upgrade.plain(root / name))
              for name in ("filehub", "app/app.apk", "app/version.json")]
     launcher_root = Path("/opt/filehub-installer") if args.name == "filehub-onboarding" else Path("/opt/filehub-installers") / args.name
@@ -159,7 +161,7 @@ def main():
         old_version = old_app.get("versionName")
         expected = SUPPORTED_INSTALLATIONS.get((old_version, old_app.get("versionCode")))
         if expected is None or upgrade.sha(root / "filehub") != expected:
-            raise upgrade.Refuse("This updater expects the official installed FileHub 1.40.20 or 1.40.21 release")
+            raise upgrade.Refuse("This updater expects an official FileHub Linux installation from 1.40.20 through 1.40.25")
         roots = Storage(catalog, state).paths(legacy_config(installation))
         private_backup(args.backup, [path.resolve() for path in roots.values()], state)
         port = int(catalog["backend_port"])

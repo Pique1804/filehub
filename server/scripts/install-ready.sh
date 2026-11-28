@@ -6,7 +6,7 @@ if [[ ${1-} == --install-dependencies ]]; then
   shift
   [[ $EUID -eq 0 ]] || { echo 'Запустите установку через sudo.' >&2; exit 1; }
   filehub_missing=0
-  for filehub_dependency in python3 nginx nft lsblk mount findmnt ffmpeg tesseract vipsthumbnail rsync apksigner aapt; do
+  for filehub_dependency in python3 nginx nft lsblk mount findmnt ffmpeg tesseract vipsthumbnail vipsheader prlimit rsync apksigner aapt; do
     command -v "$filehub_dependency" >/dev/null || filehub_missing=1
   done
   python3 -c 'import ctypes.util; assert ctypes.util.find_library("crypt")' >/dev/null 2>&1 || filehub_missing=1

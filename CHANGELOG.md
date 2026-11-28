@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.40.26
+
+- Generate thumbnails for camera JPEGs up to 200 megapixels, including high-resolution Samsung photos.
+- Include the image decoder in the default Docker Compose build.
+- The installer includes the existing signed Android 1.40.25 APK.
+
 ## 1.40.25
 
 - Fix Android background photo backup failing on Android 12+ (including Samsung One UI) when `BackupWorker` runs while the app is closed and `setForeground` throws `ForegroundServiceStartNotAllowedException`.
