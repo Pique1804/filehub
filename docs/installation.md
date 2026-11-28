@@ -2,11 +2,11 @@
 
 [English installation guide](installation.en.md)
 
-Текущий установщик — **1.40.24**. В Linux-пакете уже есть сервер,
+Текущий установщик — **1.40.25**. В Linux-пакете уже есть сервер,
 веб-интерфейс и подписанное Android-приложение. Чистая установка этого
 пакета проверена на Debian 12 x86‑64. Для Android нужен Android 8 или новее.
 
-[Скачать установщик Linux x86-64](https://github.com/Pique1804/filehub/releases/download/v1.40.24/filehub-1.40.24-linux-amd64-installer.tar.gz) · [Файл SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.24/filehub-1.40.24-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.24/filehub-1.40.24.apk) · [Страница выпуска](https://github.com/Pique1804/filehub/releases/tag/v1.40.24)
+[Скачать установщик Linux x86-64](https://github.com/Pique1804/filehub/releases/download/v1.40.25/filehub-1.40.25-linux-amd64-installer.tar.gz) · [Файл SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.25/filehub-1.40.25-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.25/filehub-1.40.25.apk) · [Страница выпуска](https://github.com/Pique1804/filehub/releases/tag/v1.40.25)
 
 ## Установка одной командой
 
@@ -26,8 +26,8 @@ curl -fsSL https://github.com/Pique1804/filehub/releases/latest/download/install
 с systemd. Откройте терминал в этой папке и выполните команду.
 
 ```sh
-sha256sum -c filehub-1.40.24-linux-amd64-installer.tar.gz.sha256 &&
-tar -xzf filehub-1.40.24-linux-amd64-installer.tar.gz &&
+sha256sum -c filehub-1.40.25-linux-amd64-installer.tar.gz.sha256 &&
+tar -xzf filehub-1.40.25-linux-amd64-installer.tar.gz &&
 cd filehub &&
 sudo bash ./install.sh --folders-only
 ```

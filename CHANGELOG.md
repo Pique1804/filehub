@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.40.25
+
+- Fix Android background photo backup failing on Android 12+ (including Samsung One UI) when `BackupWorker` runs while the app is closed and `setForeground` throws `ForegroundServiceStartNotAllowedException`.
+
 ## 1.40.24
 
 - Automatically refresh the web Photos timeline in the background when new uploads arrive (every 5 seconds and on tab focus) without resetting loaded scroll pages.

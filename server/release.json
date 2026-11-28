@@ -1,9 +1,7 @@
 {
-  "version": "1.40.24",
-  "releaseDate": "2026-11-28",
+  "version": "1.40.25",
+  "releaseDate": "2026-11-29",
   "changes": [
-    "Silently refresh the web Photos timeline in the background when new uploads arrive",
-    "Wake server media indexing and grid thumbnail pre-warming immediately on upload completion",
-    "Upload Android photos over 4 concurrent lanes instead of 2"
+    "Fix Android background photo backup failing with ForegroundServiceStartNotAllowedException on Android 12+ when the app is closed"
   ]
 }
