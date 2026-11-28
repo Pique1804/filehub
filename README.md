@@ -1,6 +1,10 @@
 <p align="center"><img src="docs/images/wordmark.svg" alt="Filehub — files and photos on your own server" width="620"></p>
 
-<p align="center"><a href="README.ru.md">Русский</a></p>
+<p align="center">
+  <a href="https://github.com/Pique1804/filehub/releases/latest"><img src="https://img.shields.io/github/v/release/Pique1804/filehub" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Pique1804/filehub" alt="License"></a>
+  <a href="README.ru.md">Русский</a>
+</p>
 
 **Browse your existing files, photos and videos from a browser on your computer
 or phone.** FileHub uses the folders on your server. The Android app can resume

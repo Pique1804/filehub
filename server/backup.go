@@ -6,6 +6,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"database/sql"
 	"fmt"
 	"io"
@@ -204,6 +205,30 @@ func snapshotBeforeRestore(path string) error {
 	return os.Rename(tmp, path+".pre-restore")
 }
 
+// checkpointWAL folds WAL frames back into the main database file so the -wal
+// file stays bounded between full reindexes.
+func checkpointWAL() {
+	if db == nil {
+		return
+	}
+	dbWriteMu.Lock()
+	defer dbWriteMu.Unlock()
+	if _, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE);`); err != nil {
+		log.Printf("filehub: wal checkpoint: %v", err)
+	}
+}
+
+func walCheckpointSweep(interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Hour
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		checkpointWAL()
+	}
+}
+
 // backupSweep writes a daily snapshot to the backup dir (big disk by default) and
 // keeps the newest keepN. Mirrors the trash-sweep goroutine.
 func backupSweep(enabled func() bool) {
@@ -216,6 +241,34 @@ func backupSweep(enabled func() bool) {
 	}
 }
 
+func compressFileGzip(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	gz := gzip.NewWriter(out)
+	if _, err := io.Copy(gz, in); err != nil {
+		gz.Close()
+		out.Close()
+		return err
+	}
+	if err := gz.Close(); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
 func runDailyBackup(dir string, keepN int) {
 	if db == nil {
 		return
@@ -224,37 +277,72 @@ func runDailyBackup(dir string, keepN int) {
 		log.Printf("filehub: backup dir: %v", err)
 		return
 	}
-	dst := filepath.Join(dir, "filehub-"+time.Now().Format("2006-01-02")+".db")
+	dayPrefix := "filehub-" + time.Now().Format("2006-01-02")
+	dst := filepath.Join(dir, dayPrefix+".db.gz")
+	legacyDst := filepath.Join(dir, dayPrefix+".db")
 	if _, err := os.Stat(dst); err == nil {
-		return // already have today's
+		return // already have today's compressed snapshot
 	}
-	tmp := dst + ".tmp"
-	os.Remove(tmp)
-	if err := vacuumInto(tmp); err != nil {
+	if _, err := os.Stat(legacyDst); err == nil {
+		return // already have today's legacy snapshot
+	}
+
+	checkpointWAL()
+
+	rawTmp := filepath.Join(dir, dayPrefix+".raw.tmp")
+	gzTmp := dst + ".tmp"
+	os.Remove(rawTmp)
+	os.Remove(gzTmp)
+	defer os.Remove(rawTmp)
+
+	if err := vacuumInto(rawTmp); err != nil {
 		log.Printf("filehub: daily backup failed: %v", err)
-		os.Remove(tmp)
 		return
 	}
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := compressFileGzip(rawTmp, gzTmp); err != nil {
+		log.Printf("filehub: backup compress failed: %v", err)
+		os.Remove(gzTmp)
+		return
+	}
+	if err := os.Rename(gzTmp, dst); err != nil {
 		log.Printf("filehub: backup rename: %v", err)
+		os.Remove(gzTmp)
 		return
 	}
 	log.Printf("filehub: daily backup written to %s", dst)
 	rotateBackups(dir, keepN)
 }
 
+func isDailyBackupName(name string) bool {
+	if !strings.HasPrefix(name, "filehub-") {
+		return false
+	}
+	return strings.HasSuffix(name, ".db") || strings.HasSuffix(name, ".db.gz")
+}
+
 func rotateBackups(dir string, keepN int) {
+	if keepN <= 0 {
+		return
+	}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	var names []string
 	for _, e := range ents {
-		if !e.IsDir() && strings.HasPrefix(e.Name(), "filehub-") && strings.HasSuffix(e.Name(), ".db") {
+		if !e.IsDir() && isDailyBackupName(e.Name()) {
 			names = append(names, e.Name())
 		}
 	}
-	sort.Strings(names) // date-named → lexical == chronological
+	// Sort by date stem so mixed legacy .db and compressed .db.gz rotate chronologically.
+	sort.Slice(names, func(i, j int) bool {
+		si := strings.TrimSuffix(names[i], ".gz")
+		sj := strings.TrimSuffix(names[j], ".gz")
+		if si != sj {
+			return si < sj
+		}
+		return names[i] < names[j]
+	})
 	for i := 0; i < len(names)-keepN; i++ {
 		os.Remove(filepath.Join(dir, names[i]))
 	}

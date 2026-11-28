@@ -28,8 +28,12 @@ func TestEmbeddedWebAssetHeaders(t *testing.T) {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
 		if w.Code != http.StatusOK || w.Header().Get("Content-Encoding") != tc.wantEncoding ||
-			w.Header().Get("Cache-Control") != tc.wantCache || w.Body.String() != tc.wantBody {
+			w.Header().Get("Cache-Control") != tc.wantCache || w.Header().Get("X-Frame-Options") != "DENY" ||
+			w.Body.String() != tc.wantBody {
 			t.Fatalf("%+v got status %d headers %v body %q", tc, w.Code, w.Header(), w.Body.String())
+		}
+		if tc.file == "/" && !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Fatalf("expected strict CSP on /, got %q", w.Header().Get("Content-Security-Policy"))
 		}
 	}
 }

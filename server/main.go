@@ -682,6 +682,7 @@ func main() {
 			time.Sleep(6 * time.Hour)
 		}
 	}()
+	go walCheckpointSweep(time.Hour)
 	sub, _ := fs.Sub(webFS, "web")
 	mux.Handle("/", webReferrerPolicy(embeddedWebAssets(sub)))
 

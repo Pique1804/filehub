@@ -1,0 +1,6 @@
+# Optional automatic HTTPS reverse proxy for `docker compose --profile https up -d`.
+# Set FILEHUB_DOMAIN in `.env` (e.g., files.example.com) and point DNS to this host.
+{$FILEHUB_DOMAIN:localhost} {
+	encode zstd gzip
+	reverse_proxy filehub:8080
+}

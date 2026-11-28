@@ -34,10 +34,13 @@ func acceptsGzip(value string) bool {
 	return wildcard
 }
 
+const webAppCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https: blob:; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
 func embeddedWebAssets(files fs.FS) http.Handler {
 	base := http.FileServer(http.FS(files))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestPath := r.URL.Path
+		w.Header().Set("X-Frame-Options", "DENY")
 		if strings.HasSuffix(requestPath, ".gz") && hashedWebAsset.MatchString(strings.TrimSuffix(requestPath, ".gz")) {
 			http.NotFound(w, r)
 			return
@@ -58,6 +61,9 @@ func embeddedWebAssets(files fs.FS) http.Handler {
 			}
 		} else if requestPath == "/" || strings.HasSuffix(requestPath, ".html") {
 			w.Header().Set("Cache-Control", "no-cache")
+			if w.Header().Get("Content-Security-Policy") == "" {
+				w.Header().Set("Content-Security-Policy", webAppCSP)
+			}
 		}
 		base.ServeHTTP(w, r)
 	})

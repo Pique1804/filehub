@@ -23,6 +23,7 @@
   import { formats, languageStorageKey, readLanguage, resolveLocale, saveLanguage, translator } from './i18n.js';
 
   import { preferences } from './preferences.js';
+  import { nextSort, readFolderSort, saveFolderSort, sortEntries } from './sort-utils.js';
 
   const enc = encodeURIComponent;
   const davUrl = location.protocol + '//' + location.host + '/dav/';
@@ -71,31 +72,10 @@
     apply(); preferences.setItem('fh_theme', preference); media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
   });
-  const savedSortKey = preferences.getItem('fh_sortk');
-  let folderSort = $state({
-    key: ['size', 'mtime'].includes(savedSortKey) ? savedSortKey : 'name',
-    order: preferences.getItem('fh_sorto') === 'desc' ? 'desc' : 'asc',
-  });
+  let folderSort = $state(readFolderSort());
   let recentSort = $state({key:'mtime', order:'desc'});
   let searchSort = $state({key:'', order:'asc'});
-  $effect(() => { preferences.setItem('fh_sortk', folderSort.key); preferences.setItem('fh_sorto', folderSort.order); });
-
-  function nextSort(current, key) {
-    const order = current.key === key ? (current.order === 'asc' ? 'desc' : 'asc') : (key === 'mtime' ? 'desc' : 'asc');
-    return {key, order};
-  }
-
-  function sortEntries(items, {key, order}, foldersFirst = false) {
-    const rows = items.map(item => ({item, name:item.name.toLowerCase()}));
-    rows.sort((a, b) => {
-      if (foldersFirst && a.item.isDir !== b.item.isDir) return a.item.isDir ? -1 : 1;
-      const byName = (a.name > b.name) - (a.name < b.name);
-      const primary = key === 'size' ? a.item.size - b.item.size
-        : key === 'mtime' ? a.item.modTime - b.item.modTime : byName;
-      return primary * (order === 'desc' ? -1 : 1) || byName;
-    });
-    return rows.map(row => row.item);
-  }
+  $effect(() => { saveFolderSort(folderSort); });
   let clickMode = $state(preferences.getItem('fh_click') || (matchMedia('(pointer: coarse)').matches ? 'single' : 'double')); // 'double' | 'single'
   $effect(() => { preferences.setItem('fh_click', clickMode); });
 

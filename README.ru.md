@@ -1,6 +1,10 @@
 <p align="center"><img src="docs/images/wordmark.svg" alt="Filehub" width="620"></p>
 
-<p align="center"><a href="README.md">English</a></p>
+<p align="center">
+  <a href="https://github.com/Pique1804/filehub/releases/latest"><img src="https://img.shields.io/github/v/release/Pique1804/filehub" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Pique1804/filehub" alt="License"></a>
+  <a href="README.md">English</a>
+</p>
 
 **Открывайте файлы, фото и видео из папок вашего сервера в браузере на
 компьютере или телефоне.** Android-приложение докачивает фото после обрыва
