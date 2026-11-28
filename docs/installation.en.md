@@ -11,6 +11,9 @@ For an unprivileged Debian container on Proxmox, enable **Nesting** under its
 **Options → Features** and restart the container before installing. FileHub's
 systemd services use mount namespaces.
 
+Run the 1.40.26 installer with the standard `umask 022` so the FileHub
+service account can read the installed program files.
+
 Install the `curl` package if it is missing, then run the public installer.
 
 ```sh
