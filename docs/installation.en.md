@@ -7,6 +7,10 @@ setting up a large library.
 
 ## Install on Linux
 
+For an unprivileged Debian container on Proxmox, enable **Nesting** under its
+**Options → Features** and restart the container before installing. FileHub's
+systemd services use mount namespaces.
+
 Install the `curl` package if it is missing, then run the public installer.
 
 ```sh
