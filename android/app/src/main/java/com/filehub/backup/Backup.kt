@@ -45,15 +45,18 @@ object Backup {
         WorkManager.getInstance(ctx).enqueueUniqueWork(ONESHOT,ExistingWorkPolicy.KEEP,req)
     }
     /** Events update a generation, rather than appending unbounded chains. */
-    fun runNow(ctx: Context) {
-        if (!Net.supportsBackgroundBackup(Prefs(ctx).server)) {
+    fun runNow(ctx: Context): Boolean {
+        val server = Prefs(ctx).server
+        if (!Net.supportsBackgroundBackup(server) || !Net.isTrustedBackupConnection(ctx, server)) {
+            Prefs(ctx).status = ctx.appResources().getString(R.string.backup_https_required)
             ensureScheduled(ctx)
-            return
+            return false
         }
         changed(ctx);ensureScheduled(ctx)
         val wake=OneTimeWorkRequestBuilder<BackupWakeWorker>().setInitialDelay(3,TimeUnit.SECONDS)
             .setBackoffCriteria(BackoffPolicy.LINEAR,30,TimeUnit.SECONDS).build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("filehub-wakeup",ExistingWorkPolicy.KEEP,wake)
+        return true
     }
     /** Configuration changes deliberately pause the current request once; TUS state survives. */
     fun settingsChanged(ctx: Context) {

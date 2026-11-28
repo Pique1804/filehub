@@ -287,8 +287,8 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
 
                     Spacer(Modifier.height(18.dp))
                     SettingsPrimaryButton(appString(R.string.backup_sync_now)) {
-                        Backup.runNow(ctx)
-                        localStatus = if (Net.supportsBackgroundBackup(prefs.server)) R.string.backup_started else R.string.backup_https_required
+                        val started = Backup.runNow(ctx)
+                        localStatus = if (started) R.string.backup_started else R.string.backup_https_required
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(

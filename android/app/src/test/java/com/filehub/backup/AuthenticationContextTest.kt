@@ -32,8 +32,9 @@ class AuthenticationContextTest {
         assertEquals("https://10.example.2.3.4", Net.normalizedServer("10.example.2.3.4"))
     }
 
-    @Test fun backgroundBackupRequiresExplicitHttpsForLanAddresses() {
-        assertFalse(Net.supportsBackgroundBackup("192.168.17.49:8080"))
+    @Test fun backgroundBackupAllowsLanAddressesAndHttpsOnly() {
+        assertTrue(Net.supportsBackgroundBackup("192.168.17.49:8080"))
+        assertTrue(Net.supportsBackgroundBackup("http://files.local:8080"))
         assertFalse(Net.supportsBackgroundBackup("http://filehub.example.net"))
         assertFalse(Net.supportsBackgroundBackup(""))
         assertTrue(Net.supportsBackgroundBackup("https://filehub.example.net"))

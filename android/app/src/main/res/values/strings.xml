@@ -60,8 +60,8 @@
     <string name="backup_upload_network">Сеть для загрузки</string>
     <string name="backup_wifi_only">Только Wi-Fi</string>
     <string name="backup_wifi_mobile">Wi-Fi + моб.</string>
-    <string name="backup_wifi_help">Фоновая загрузка использует сеть без лимита трафика. Для входа на сервер нужен HTTPS.</string>
-    <string name="backup_https_required">Для фонового копирования подключите FileHub по HTTPS. Через домашний HTTP можно открывать и загружать файлы вручную.</string>
+    <string name="backup_wifi_help">Фоновая загрузка использует сеть без лимита трафика. Работает в домашнем Wi-Fi по HTTP или по HTTPS.</string>
+    <string name="backup_https_required">Для копирования вне домашней сети нужен HTTPS (по HTTP загрузка работает только в домашнем Wi-Fi без прокси).</string>
     <string name="backup_mobile_help">Загрузка по любой сети, включая мобильный интернет.</string>
     <string name="backup_sync_now">Синхронизировать сейчас</string>
     <string name="backup_management">Копии, очередь и дубликаты</string>

@@ -62,6 +62,11 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
             p.status = ctx.appResources().getString(R.string.backup_https_required)
             return Result.success()
         }
+        if (!Net.isTrustedBackupConnection(ctx, server)) {
+            p.syncRunning = false
+            p.status = ctx.appResources().getString(R.string.backup_https_required)
+            return Result.retry()
+        }
         val user = p.user
         val password = p.pass
         if (p.backupScope() != originalScope) return Result.retry()
@@ -71,7 +76,7 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
         // Replace any progress left over from an earlier, interrupted attempt.
         setProgress(preparing.workData(initialResources))
         setForeground(fgInfo(preparing, initialResources))
-        return Net.withBackupSession(server, user, password) {
+        return Net.withBackupSession(ctx, server, user, password) {
             runAuthenticatedBackup(ctx, p, originalScope)
         } ?: run {
             p.status=ctx.appResources().getString(R.string.transfer_ui_login_failed)

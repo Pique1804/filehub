@@ -1134,6 +1134,8 @@ private fun SyncCard(prefs: Prefs, mediaTotal: Int, backedUpCount: Int, auto: Bo
     val waiting = info?.state == WorkInfo.State.ENQUEUED
     val countsReady = mediaTotal >= 0 && backedUpCount >= 0
     val remaining = if (countsReady) (mediaTotal - backedUpCount).coerceAtLeast(0) else -1
+    var localStatus by remember { mutableStateOf("") }
+    LaunchedEffect(running, waiting) { if (running || waiting) localStatus = "" }
 
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = Fh.CardShape,
         colors = CardDefaults.cardColors(containerColor = Fh.Bg)) {
@@ -1158,14 +1160,18 @@ private fun SyncCard(prefs: Prefs, mediaTotal: Int, backedUpCount: Int, auto: Bo
                 StatRow(appString(R.string.backup_sync_uploaded), backedUpCount)
                 StatRow(appString(R.string.backup_sync_unverified), remaining)
             } else Text(appString(R.string.backup_sync_counts_unknown), color = Fh.Muted, style = MaterialTheme.typography.bodySmall)
-            if (!running && prefs.status.isNotBlank()) Text(prefs.status, color = Fh.Text2, fontSize = 12.sp)
+            val shownStatus = localStatus.ifBlank { prefs.status }
+            if (!running && shownStatus.isNotBlank()) Text(shownStatus, color = Fh.Text2, fontSize = 12.sp)
             if (info != null) {
                 Spacer(Modifier.height(10.dp))
                 SyncProgressDetails(info)
             }
             Spacer(Modifier.height(10.dp))
             if (running) OutlinedButton(onClick = { Backup.stop(ctx) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Fh.Border)) { Text(appString(R.string.backup_sync_stop), color = Fh.Text2) }
-            else Button(onClick = { Backup.runNow(ctx) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+            else Button(onClick = {
+                val started = Backup.runNow(ctx)
+                localStatus = ctx.appResources().getString(if (started) R.string.backup_started else R.string.backup_https_required)
+            }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(vertical = 14.dp)) {
                 Text(appString(R.string.backup_sync_now), fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }

@@ -107,26 +107,35 @@ object Net {
             session.client.newCall(Request.Builder().url(Api.downloadUrl(source, path)).build())
         }
 
+    internal fun isPrivateLanHost(host: String): Boolean =
+        isPrivateIPv4(ipv4Parts(host)) || host == "localhost" || host == "::1" ||
+            host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")
+
     internal fun normalizedServer(server: String): String? {
         val raw = server.trim().trimEnd('/')
         val explicitScheme = "://" in raw
         val base = (if (explicitScheme) raw else "https://$raw").toHttpUrlOrNull() ?: return null
         if (base.username.isNotEmpty() || base.password.isNotEmpty() || base.query != null || base.fragment != null) return null
-        val host = base.host
-        val lan = isPrivateIPv4(ipv4Parts(host)) || host == "localhost" || host == "::1" ||
-            host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")
+        val lan = isPrivateLanHost(base.host)
         val endpoint = if (!explicitScheme && lan) {
             "http://$raw".toHttpUrlOrNull() ?: return null
         } else base
         return endpoint.toString().trimEnd('/')
     }
 
-    internal fun supportsBackgroundBackup(server: String): Boolean =
-        normalizedServer(server)?.toHttpUrlOrNull()?.isHttps == true
+    internal fun supportsBackgroundBackup(server: String): Boolean {
+        val endpoint = normalizedServer(server)?.toHttpUrlOrNull() ?: return false
+        return endpoint.isHttps || isPrivateLanHost(endpoint.host)
+    }
 
-    internal suspend fun <T> withBackupSession(server: String, user: String, pass: String, block: suspend () -> T): T? {
+    internal fun isTrustedBackupConnection(ctx: Context, server: String): Boolean {
+        val endpoint = normalizedServer(server)?.toHttpUrlOrNull() ?: return false
+        return endpoint.isHttps || isDirectLocalNetwork(ctx, endpoint.host)
+    }
+
+    internal suspend fun <T> withBackupSession(ctx: Context, server: String, user: String, pass: String, block: suspend () -> T): T? {
         val endpoint = normalizedServer(server) ?: return null
-        if (endpoint.toHttpUrlOrNull()?.isHttps != true) return null
+        if (!isTrustedBackupConnection(ctx, endpoint)) return null
         val session = selectSession(endpoint, user, pass, false) ?: return null
         if (!session.authenticate()) return null
         return withContext(backupSession.asContextElement(session)) { block() }
@@ -154,20 +163,22 @@ object Net {
         }
     }
 
+    private fun isDirectLocalNetwork(ctx: Context, host: String): Boolean {
+        val manager = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return false
+        val links = manager.getLinkProperties(network) ?: return false
+        if (links.httpProxy != null) return false
+        return links.linkAddresses.any { isDirectLocalIPv4(host, it.address.address, it.prefixLength) }
+    }
+
     /** A trusted home-LAN connection is eligible for the existing byte check. */
     internal fun cleanupVerificationServer(ctx: Context): String? {
         val selected = server
         val endpoint = selected.toHttpUrlOrNull() ?: return null
         if (endpoint.isHttps) return selected
-        val manager = ctx.getSystemService(ConnectivityManager::class.java) ?: return null
-        val network = manager.activeNetwork ?: return null
-        val caps = manager.getNetworkCapabilities(network) ?: return null
-        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return null
-        val links = manager.getLinkProperties(network) ?: return null
-        if (links.httpProxy != null) return null
-        return selected.takeIf {
-            links.linkAddresses.any { isDirectLocalIPv4(endpoint.host, it.address.address, it.prefixLength) }
-        }
+        return selected.takeIf { isDirectLocalNetwork(ctx, endpoint.host) }
     }
 
     private fun selectSession(server: String, user: String, pass: String, replaceAccount: Boolean): Session? {
