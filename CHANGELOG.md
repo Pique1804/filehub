@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.40.23
+
+- Allow Android manual and background photo backup over trusted home Wi-Fi HTTP
+  (direct local subnet without a proxy), while keeping HTTPS required on untrusted
+  or mobile networks.
+- Show immediate sync status feedback when tapping Sync now in the Android gallery.
+- Checkpoint SQLite WAL hourly and compress daily database snapshots with gzip
+  while keeping rotation compatible with existing `.db` backups.
+- Add Content-Security-Policy and X-Frame-Options headers for the web SPA,
+  a GitHub CI workflow, a root `Makefile`, and an optional `caddy` HTTPS profile
+  in `compose.yaml`.
+
 ## 1.40.22
 
 - Revoke album links in the web gallery and Android. Share albums again if

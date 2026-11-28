@@ -25,16 +25,16 @@ sudo python3 server/scripts/publish-android.py \
 Android предложит обновление при следующей проверке. Администратор размещает
 APK из того же выпуска. Пользователям Android достаточно доступа к своему FileHub.
 
-## С Linux-пакетов 1.40.20 и 1.40.21 на 1.40.22
+## С Linux-пакетов 1.40.20–1.40.22 на 1.40.23
 
-Скачайте архив и SHA-256 из [выпуска 1.40.22](https://github.com/Pique1804/filehub/releases/tag/v1.40.22). Проверьте сумму
+Скачайте архив и SHA-256 из [выпуска 1.40.23](https://github.com/Pique1804/filehub/releases/tag/v1.40.23). Проверьте сумму
 и распакуйте архив на сервере с FileHub. Понадобится закрытая папка для копии
 базы и заменяемых файлов. Используйте новый путь для каждого обновления.
 
 ```sh
 sudo install -d -m 0700 /var/lib/filehub-upgrades
-sudo ./install.sh --upgrade plan --backup /var/lib/filehub-upgrades/before-1.40.22
-sudo ./install.sh --upgrade apply --backup /var/lib/filehub-upgrades/before-1.40.22
+sudo ./install.sh --upgrade plan --backup /var/lib/filehub-upgrades/before-1.40.23
+sudo ./install.sh --upgrade apply --backup /var/lib/filehub-upgrades/before-1.40.23
 ```
 
 Установщик показывает ожидаемый остаток места и проверяет сервер перед

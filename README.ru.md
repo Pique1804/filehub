@@ -14,7 +14,7 @@
 
 ## Установка FileHub
 
-**1.40.22** · [Установщик Linux x86-64](https://github.com/Pique1804/filehub/releases/download/v1.40.22/filehub-1.40.22-linux-amd64-installer.tar.gz) · [Контрольная сумма SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.22/filehub-1.40.22-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.22/filehub-1.40.22.apk) · [Описание выпуска](https://github.com/Pique1804/filehub/releases/tag/v1.40.22)
+**1.40.23** · [Установщик Linux x86-64](https://github.com/Pique1804/filehub/releases/download/v1.40.23/filehub-1.40.23-linux-amd64-installer.tar.gz) · [Контрольная сумма SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.23/filehub-1.40.23-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.23/filehub-1.40.23.apk) · [Описание выпуска](https://github.com/Pique1804/filehub/releases/tag/v1.40.23)
 
 Если Android-приложение уже установлено, откройте **Настройки → Приложение → Проверить обновление**.
 
@@ -33,9 +33,9 @@ curl -fsSL https://github.com/Pique1804/filehub/releases/latest/download/install
 
 | Платформа | Что доступно |
 | --- | --- |
-| Сервер Linux | Установка 1.40.22 проверена на Debian 12 x86‑64 с systemd. Установщик рассчитан также на Ubuntu 24.04 x86‑64. |
+| Сервер Linux | Установка 1.40.22–1.40.23 проверена на Debian 12 x86‑64 с systemd. Установщик рассчитан также на Ubuntu 24.04 x86‑64. |
 | Proxmox LXC | FileHub работает в контейнере. [Физические диски подключаются через узел Proxmox](docs/installation.md#отдельный-диск-или-подключённая-папка). |
-| Docker Compose | [Инструкция](docs/compose.md) использует пакет 1.40.22. Приёмка Compose пройдена с 1.40.20. |
+| Docker Compose | [Инструкция](docs/compose.md) использует пакет 1.40.23 (есть готовый профиль Caddy HTTPS). Приёмка Compose пройдена с 1.40.20. |
 | Windows, macOS и Linux | Файлы, фото и видео в браузере. Доступ к файлам по WebDAV. |
 | Android 8.0 и новее | Подписанный APK, резервное копирование фото, файлы и серии офлайн. |
 | iPhone и iPad | Откройте адрес своего FileHub в Safari для доступа к файлам и фотоленте. |

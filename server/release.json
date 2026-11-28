@@ -1,10 +1,10 @@
 {
-  "version": "1.40.22",
-  "releaseDate": "2026-11-24",
+  "version": "1.40.23",
+  "releaseDate": "2026-11-28",
   "changes": [
-    "Revoke links to shared albums, with account and permission checks",
-    "Require HTTPS for the Android photo backup queue",
-    "Check and preserve the current catalogue during SQLite recovery",
-    "Plan and verify an upgrade from the official 1.40.20 and 1.40.21 Linux packages"
+    "Allow manual and background Android photo backup over trusted home Wi-Fi HTTP without a proxy",
+    "Show immediate status feedback when tapping Sync now in the Android gallery",
+    "Checkpoint SQLite WAL hourly and gzip-compress daily database snapshots",
+    "Add SPA Content-Security-Policy headers, GitHub CI workflow and optional Caddy HTTPS Compose profile"
   ]
 }

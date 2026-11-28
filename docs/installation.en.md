@@ -68,11 +68,12 @@ selection before starting. [Storage guide](storage.md)
 
 Choose **Download app** in the web sidebar and open the APK on the phone.
 Enter the FileHub address and use your FileHub account. Use a trusted home
-network or private VPN for access. For the background photo backup queue,
-connect the app over HTTPS with a certificate the phone trusts. Manual
-browsing and uploads also work over trusted home HTTP.
+network or private VPN for access. Background photo backup works over trusted
+home Wi-Fi HTTP (direct local subnet without a proxy) or over HTTPS with a
+certificate the phone trusts. Manual browsing and uploads also work over trusted
+home HTTP.
 
-For a new native install from 1.40.22, prepare a TLS reverse proxy on the
+For a new native install from 1.40.23 with HTTPS, prepare a TLS reverse proxy on the
 same host, then run the installer with your own HTTPS origin:
 
 ```sh

@@ -24,9 +24,10 @@ from storage_model import Invalid, Storage, legacy_config
 SUPPORTED_INSTALLATIONS = {
     ("1.40.20", 70): "d01c9c1dc34b96044244a13b15c10335a590c16d8a4fcb572153cdf54e330c22",
     ("1.40.21", 71): "c483b4e23eae8a8b986be73ec74a8482ed58b5838dee0ca0024a275f490c9035",
+    ("1.40.22", 72): "93581dbdc90ac655e91ccf0848f461bec06c93e6f6396a6e39ab8f137c817724",
 }
-NEW_VERSION = "1.40.22"
-NEW_APP_CODE = 72
+NEW_VERSION = "1.40.23"
+NEW_APP_CODE = 73
 
 
 def call(*args):

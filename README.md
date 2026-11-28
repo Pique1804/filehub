@@ -15,7 +15,7 @@ space on your phone.
 
 ## Install FileHub
 
-**1.40.22** · [Linux x86-64 installer](https://github.com/Pique1804/filehub/releases/download/v1.40.22/filehub-1.40.22-linux-amd64-installer.tar.gz) · [SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.22/filehub-1.40.22-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.22/filehub-1.40.22.apk) · [Release notes](https://github.com/Pique1804/filehub/releases/tag/v1.40.22)
+**1.40.23** · [Linux x86-64 installer](https://github.com/Pique1804/filehub/releases/download/v1.40.23/filehub-1.40.23-linux-amd64-installer.tar.gz) · [SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.23/filehub-1.40.23-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.23/filehub-1.40.23.apk) · [Release notes](https://github.com/Pique1804/filehub/releases/tag/v1.40.23)
 
 Already have the Android app? Open **Settings → App → Check for updates**.
 
@@ -34,15 +34,14 @@ setup wizard. Open it to create your account and choose your folders.
 
 | Platform | What you can use |
 | --- | --- |
-| Linux server | Debian 12 x86-64 with systemd is the tested install path for 1.40.22. The installer also targets Ubuntu 24.04 x86-64. |
+| Linux server | Debian 12 x86-64 with systemd is the tested install path for 1.40.22–1.40.23. The installer also targets Ubuntu 24.04 x86-64. |
 | Proxmox LXC | Run FileHub in a container and [connect physical drives from the Proxmox host](docs/installation.en.md#connect-a-physical-disk-in-proxmox-lxc). |
-| Docker Compose | The [Compose guide](docs/compose.md) uses 1.40.22. Compose acceptance was completed with 1.40.20. |
+| Docker Compose | The [Compose guide](docs/compose.md) uses 1.40.23 (with an optional Caddy HTTPS profile). Compose acceptance was completed with 1.40.20. |
 | Windows, macOS and Linux computers | Open files, photos and videos in your browser, or connect to files over WebDAV. |
 | Android 8.0 or newer | Use the signed APK for photo backup and offline files and episodes. |
 | iPhone and iPad | Open your FileHub address in Safari to browse photos and access files. |
 
-**Android background photo backup requires trusted HTTPS.** In a trusted home
-network you can browse and upload files manually over HTTP.
+**Android background photo backup works over trusted home Wi-Fi HTTP or over HTTPS** (outside your home network, HTTPS is required). Manual browsing and uploads work over HTTP in a trusted network.
 
 For a small library, start with **2 CPU cores, 2 GB RAM and 8–12 GB for the OS
 and application**. Allow additional space for originals, previews and the index.
