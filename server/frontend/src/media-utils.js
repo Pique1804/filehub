@@ -54,3 +54,9 @@ export function timelineRows(photos, columns, locale = 'ru', groupByDate = true)
 export function uploadFingerprint(file, account, source, path) {
   return JSON.stringify(['filehub-v2', account, source, path, file.name, file.size, file.lastModified]);
 }
+
+export function mergePhotoTimelinePage(existing, page) {
+  if (!existing.length || existing.length <= page.length) return page;
+  const pageKeys = new Set(page.map(photoKey));
+  return [...page, ...existing.filter(photo => !pageKeys.has(photoKey(photo)))];
+}

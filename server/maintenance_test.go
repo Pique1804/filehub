@@ -507,3 +507,27 @@ func TestMislabeledMP4IsVideoWithoutChangingOriginal(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueMediaWakesMediaWorkerImmediately(t *testing.T) {
+	maintenanceFixture(t)
+	select {
+	case <-mediaWake:
+	default:
+	}
+	woke := make(chan bool, 1)
+	go func() {
+		woke <- waitNextMediaCycle(5 * time.Second)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	if err := queueMedia("T", "Photos/fresh.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-woke:
+		if !got {
+			t.Fatal("expected queueMedia to wake media worker before timeout")
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("media worker was not woken promptly by queueMedia")
+	}
+}

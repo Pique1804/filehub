@@ -1,10 +1,9 @@
 {
-  "version": "1.40.23",
+  "version": "1.40.24",
   "releaseDate": "2026-11-28",
   "changes": [
-    "Allow manual and background Android photo backup over trusted home Wi-Fi HTTP without a proxy",
-    "Show immediate status feedback when tapping Sync now in the Android gallery",
-    "Checkpoint SQLite WAL hourly and gzip-compress daily database snapshots",
-    "Add SPA Content-Security-Policy headers, GitHub CI workflow and optional Caddy HTTPS Compose profile"
+    "Silently refresh the web Photos timeline in the background when new uploads arrive",
+    "Wake server media indexing and grid thumbnail pre-warming immediately on upload completion",
+    "Upload Android photos over 4 concurrent lanes instead of 2"
   ]
 }

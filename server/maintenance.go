@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -176,64 +177,95 @@ func mediaRevisionMap() map[string]string {
 	}
 	return out
 }
+var mediaWake = make(chan struct{}, 1)
+
+func wakeMediaWorker() {
+	select {
+	case mediaWake <- struct{}{}:
+	default:
+	}
+}
+
+func waitNextMediaCycle(timeout time.Duration) bool {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-mediaWake:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
 func queueMedia(source, path string) error {
 	if db == nil || !tableExists("media_jobs") {
 		return nil
 	}
 	_, err := db.Exec(`INSERT INTO media_jobs(source,path) VALUES(?,?) ON CONFLICT(source,path) DO UPDATE SET attempts=0,next_try=0,error=''`, source, path)
+	if err == nil {
+		wakeMediaWorker()
+	}
 	return err
+}
+func processMediaJobs() bool {
+	rows, err := db.Query(`SELECT source,path FROM media_jobs WHERE attempts<5 AND next_try<=? LIMIT 20`, time.Now().Unix())
+	type job struct{ s, p string }
+	jobs := []job{}
+	if err == nil {
+		for rows.Next() {
+			var j job
+			if rows.Scan(&j.s, &j.p) == nil {
+				jobs = append(jobs, j)
+			}
+		}
+		rows.Close()
+	}
+	for _, j := range jobs {
+		full, ok := safePath(j.s, j.p)
+		if !ok {
+			continue
+		}
+		st, e := os.Lstat(full)
+		if e == nil && !st.Mode().IsRegular() {
+			e = os.ErrInvalid
+		}
+		if e == nil && st.Mode().IsRegular() {
+			waitRunnable()
+			if isThumbable(j.p) {
+				indexPhotoMeta(j.s, j.p, full)
+				if _, cerr := os.Stat(thumbCachePath(full, st, gridThumbW)); cerr != nil {
+					_, _ = genThumb(context.Background(), full, st, gridThumbW)
+				}
+			}
+			indexOneFile(j.s, j.p)
+			var n int
+			if isThumbable(j.p) {
+				e = db.QueryRow(`SELECT count(*) FROM photo_meta WHERE source=? AND path=?`, j.s, j.p).Scan(&n)
+				if e == nil && n == 0 {
+					e = errors.New("metadata not persisted")
+				}
+			}
+			if e == nil && needsContent(j.s, j.p) && !actualVideoFile(full) {
+				e = db.QueryRow(`SELECT count(*) FROM content_meta WHERE source=? AND path=? AND size=? AND mtime=?`, j.s, j.p, st.Size(), st.ModTime().Unix()).Scan(&n)
+				if e == nil && n == 0 {
+					e = errors.New("content not persisted")
+				}
+			}
+			if e == nil {
+				_, e = db.Exec(`DELETE FROM media_jobs WHERE source=? AND path=?`, j.s, j.p)
+			}
+		}
+		if e != nil {
+			db.Exec(`UPDATE media_jobs SET attempts=attempts+1,next_try=?,error=? WHERE source=? AND path=?`, time.Now().Add(5*time.Minute).Unix(), e.Error(), j.s, j.p)
+		}
+	}
+	return len(jobs) == 20
 }
 func mediaWorker() {
 	for {
-		rows, err := db.Query(`SELECT source,path FROM media_jobs WHERE attempts<5 AND next_try<=? LIMIT 20`, time.Now().Unix())
-		type job struct{ s, p string }
-		jobs := []job{}
-		if err == nil {
-			for rows.Next() {
-				var j job
-				if rows.Scan(&j.s, &j.p) == nil {
-					jobs = append(jobs, j)
-				}
-			}
-			rows.Close()
+		if !processMediaJobs() {
+			waitNextMediaCycle(5 * time.Second)
 		}
-		for _, j := range jobs {
-			full, ok := safePath(j.s, j.p)
-			if !ok {
-				continue
-			}
-			st, e := os.Lstat(full)
-			if e == nil && !st.Mode().IsRegular() {
-				e = os.ErrInvalid
-			}
-			if e == nil && st.Mode().IsRegular() {
-				waitRunnable()
-				if isThumbable(j.p) {
-					indexPhotoMeta(j.s, j.p, full)
-				}
-				indexOneFile(j.s, j.p)
-				var n int
-				if isThumbable(j.p) {
-					e = db.QueryRow(`SELECT count(*) FROM photo_meta WHERE source=? AND path=?`, j.s, j.p).Scan(&n)
-					if e == nil && n == 0 {
-						e = errors.New("metadata not persisted")
-					}
-				}
-				if e == nil && needsContent(j.s, j.p) && !actualVideoFile(full) {
-					e = db.QueryRow(`SELECT count(*) FROM content_meta WHERE source=? AND path=? AND size=? AND mtime=?`, j.s, j.p, st.Size(), st.ModTime().Unix()).Scan(&n)
-					if e == nil && n == 0 {
-						e = errors.New("content not persisted")
-					}
-				}
-				if e == nil {
-					_, e = db.Exec(`DELETE FROM media_jobs WHERE source=? AND path=?`, j.s, j.p)
-				}
-			}
-			if e != nil {
-				db.Exec(`UPDATE media_jobs SET attempts=attempts+1,next_try=?,error=? WHERE source=? AND path=?`, time.Now().Add(5*time.Minute).Unix(), e.Error(), j.s, j.p)
-			}
-		}
-		time.Sleep(5 * time.Second)
 	}
 }
 

@@ -16,8 +16,8 @@ android {
         applicationId = "com.filehub.backup"
         minSdk = 26
         targetSdk = 34
-        versionCode = 73
-        versionName = "1.40.23"
+        versionCode = 74
+        versionName = "1.40.24"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }

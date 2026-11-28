@@ -94,6 +94,10 @@ func handlePhotos(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "photo snapshot changed", http.StatusConflict)
 		return
 	}
+	var timelineToken string
+	if snapshot == "" && q.Get("after") == "" && q.Get("offset") == "" {
+		timelineToken = photoManifestToken(out)
+	}
 	if source != "" || pathPrefix != "" {
 		scoped := make([]Photo, 0)
 		for _, p := range out {
@@ -145,7 +149,11 @@ func handlePhotos(w http.ResponseWriter, r *http.Request) {
 	if snapshot == "" {
 		prewarmThumbs(out[:min(len(out), 96)])
 	}
-	writeJSON(w, map[string]any{"photos": out, "count": len(out), "total": total, "images": total - vids, "videos": vids, "nextCursor": next})
+	resp := map[string]any{"photos": out, "count": len(out), "total": total, "images": total - vids, "videos": vids, "nextCursor": next}
+	if timelineToken != "" {
+		resp["token"] = timelineToken
+	}
+	writeJSON(w, resp)
 }
 
 // photoScope restricts the Photos timeline (and image-OCR) to specific folders,

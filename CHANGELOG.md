@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.40.24
+
+- Automatically refresh the web Photos timeline in the background when new uploads arrive (every 5 seconds and on tab focus) without resetting loaded scroll pages.
+- Wake the server media worker immediately after TUS upload completion and pre-warm the grid thumbnail right away instead of sleeping up to 5 seconds.
+- Increase concurrent Android photo upload lanes from 2 to 4.
+
 ## 1.40.23
 
 - Allow Android manual and background photo backup over trusted home Wi-Fi HTTP

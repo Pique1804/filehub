@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {filterPlaces,placesGeoJSON,photoGridLayout,photoKey,thumbUrl,timelineRows,uploadFingerprint} from '../src/media-utils.js';
+import {filterPlaces,mergePhotoTimelinePage,placesGeoJSON,photoGridLayout,photoKey,thumbUrl,timelineRows,uploadFingerprint} from '../src/media-utils.js';
 const p={source:'disk',path:'a.jpg',name:'a.jpg',lat:60,lon:30,modTime:new Date('2026-06-01T12:00:00').getTime()/1000};
 test('map filters include the entire local end date and reject invalid GPS',()=>{
  assert.deepEqual(filterPlaces([p,{...p,lat:NaN},{...p,lon:181},{...p,source:'other'}],'2026-06-01','2026-06-01','disk'),[p]);
@@ -41,4 +41,12 @@ test('gallery thumbnails use the same width as the server prewarm', () => {
   assert.equal(url.searchParams.get('w'), '192');
   assert.equal(url.searchParams.get('v'), 'current');
   assert.equal(new URL(thumbUrl(p, 2048), 'http://localhost').searchParams.get('w'), '2048');
+});
+
+test('timeline auto-refresh merges new top items while preserving loaded scroll pages', () => {
+  const item = name => ({source:'disk', path:name, name});
+  const fresh = ['new.jpg', '1.jpg', '2.jpg'].map(item);
+  assert.deepEqual(mergePhotoTimelinePage(['1.jpg', '2.jpg'].map(item), fresh).map(photo => photo.name), ['new.jpg', '1.jpg', '2.jpg']);
+  const scrolled = ['1.jpg', '2.jpg', '3.jpg', '4.jpg'].map(item);
+  assert.deepEqual(mergePhotoTimelinePage(scrolled, fresh).map(photo => photo.name), ['new.jpg', '1.jpg', '2.jpg', '3.jpg', '4.jpg']);
 });

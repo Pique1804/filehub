@@ -19,7 +19,7 @@
   import { openGallery } from './gallery.js';
   import { createUploadManager } from './upload-manager.js';
   import { operationSkipReason, readClipboardFiles, readDroppedTree } from './file-operations.js';
-  import { photoGridScales, photoKey } from './media-utils.js';
+  import { mergePhotoTimelinePage, photoGridScales, photoKey } from './media-utils.js';
   import { formats, languageStorageKey, readLanguage, resolveLocale, saveLanguage, translator } from './i18n.js';
 
   import { preferences } from './preferences.js';
@@ -271,7 +271,7 @@
   const canModifySelectedPhotos = $derived(selectedPhotos.length > 0 && selectedPhotos.every(p => canWritePath(p.source, p.path)));
   let placesOpen = $state(false), photoTotal = $state(0), photosMore = $state(false), photosLoadingMore = $state(false), photoPageError = $state('');
   let gallery = null, galleryController, galleryRequest = 0, uploadManager = null;
-  let photoCursor = '';
+  let photoCursor = '', photoTimelineToken = '';
   let albums = $state([]), activeAlbum = $state(null), albumPicker = $state(false), albumName = $state(''), albumError = $state(''), albumBusy = $state(false);
   let albumEntries = $state([]);
   let backupHealth = $state(null), photoQuery = $state('');
@@ -492,6 +492,66 @@
     void refresh();
     const timer = setInterval(refresh, 15000);
     return () => {controller.abort();clearInterval(timer);};
+  });
+
+  // Silently refresh the Photos timeline when uploads land while viewing it.
+  $effect(() => {
+    if (!currentUser || needLogin || !photosOpen || photosLoading || placesOpen || settingsOpen || trashOpen || videosOpen || activeAlbum || photoSearchActive) {
+      return;
+    }
+    const scopeSource = route.source || '';
+    const scopePath = route.path || '';
+    const watchedRequest = photoRequest;
+    const controller = new AbortController();
+    let inFlight = false;
+
+    async function checkForNewPhotos() {
+      if (controller.signal.aborted || inFlight || document.hidden) return;
+      if (photosLoading || photosLoadingMore || gallery || photoSelectionMode) return;
+      if (watchedRequest !== photoRequest) return;
+      inFlight = true;
+      try {
+        const tokenResponse = await fetch('/api/photos/token', {signal:controller.signal, cache:'no-store'});
+        if (!tokenResponse.ok || controller.signal.aborted) return;
+        const {token} = await tokenResponse.json();
+        if (!token || controller.signal.aborted) return;
+        if (!photoTimelineToken) {
+          photoTimelineToken = token;
+          return;
+        }
+        if (token === photoTimelineToken) return;
+        const params = new URLSearchParams({source:scopeSource, path:scopePath, limit:'240'});
+        const response = await fetch('/api/photos?' + params, {signal:controller.signal, cache:'no-store'});
+        if (!response.ok || controller.signal.aborted || watchedRequest !== photoRequest) return;
+        const data = await response.json();
+        if (controller.signal.aborted || watchedRequest !== photoRequest || gallery || photoSelectionMode) return;
+        const page = data.photos || [];
+        photoTimelineToken = data.token || token;
+        const hadOnlyFirstPage = photos.length <= page.length;
+        photos = mergePhotoTimelinePage(photos, page);
+        photoTotal = data.total ?? photos.length;
+        if (hadOnlyFirstPage) {
+          photoCursor = data.nextCursor || '';
+          photosMore = !!photoCursor;
+        }
+      } catch {
+        // Silent refresh retries on the next interval or tab focus.
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    const onVisible = () => { if (!document.hidden) void checkForNewPhotos(); };
+    if (!photoTimelineToken) void checkForNewPhotos();
+    const timer = setInterval(() => void checkForNewPhotos(), 5000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   });
 
   // Semantic results are shown separately on the unfiltered search.
@@ -1230,7 +1290,7 @@
     videosOpen=false;
     photoVisualResult=false;
     const request = nextPhotoRequest();
-    photoCursor='';photosOpen=true;placesOpen=false;photos=[];photoTotal=0;photosMore=false;photosLoadingMore=false;photoPageError='';photoQuery='';error='';activeAlbum=null;
+    photoCursor='';photoTimelineToken='';photosOpen=true;placesOpen=false;photos=[];photoTotal=0;photosMore=false;photosLoadingMore=false;photoPageError='';photoQuery='';error='';activeAlbum=null;
     photoMemories=[];photoPanel='';photoSearchActive=false;photoSearchIntent=null;submittedPhotoQuery='';
     await loadPhotoPage(true);
     if (request === photoRequest && photosOpen) {
@@ -1300,6 +1360,7 @@
       if(request===photoRequest && photosOpen && !controller.signal.aborted){
         const page=data.photos||[];
         if (first) photoVisualResult = visual;
+        if (first && !search && !activeAlbum) photoTimelineToken = data.token || '';
         const known=new Set(photos.map(photoKey));photos=first ? page : [...photos,...page.filter(p=>!known.has(photoKey(p)))];
         photoTotal=visual ? photos.length : (search ? data.count : data.total) ?? photos.length;
         photoSearchIntent=data.intent ?? null;photoCursor=data.nextCursor||'';photosMore=!!photoCursor;

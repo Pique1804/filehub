@@ -212,7 +212,7 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
                     }
                     val photos=dueItems.filter { !it.isVideo }; val videos=dueItems.filter { it.isVideo }
                     val photoIndex=AtomicInteger()
-                    val lanes=List(2) { async(Dispatchers.IO) {
+                    val lanes=List(4) { async(Dispatchers.IO) {
                         while(true) { val i=photoIndex.getAndIncrement(); if(i>=photos.size || networkLost.get()) break; transfer(photos[i]) }
                     }} + async(Dispatchers.IO) { for(item in videos) { if(networkLost.get()) break; transfer(item) } }
                     lanes.awaitAll()
