@@ -117,6 +117,7 @@ import com.filehub.backup.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -230,6 +231,7 @@ fun PhotosScreen() {
     var viewerPhotos by remember { mutableStateOf<List<Photo>>(emptyList()) }
     var viewerWindow by remember { mutableStateOf<PhotoCache.ViewerWindow?>(null) }
     var viewerRequest by remember { mutableIntStateOf(0) }
+    var viewerSession by remember { mutableIntStateOf(0) }
     var infoPhoto by remember { mutableStateOf<Photo?>(null) }
     var cropPhoto by remember { mutableStateOf<Photo?>(null) }
     var storiesIndex by remember { mutableStateOf(-1) } // Instagram-style memories viewer
@@ -373,19 +375,23 @@ fun PhotosScreen() {
     }
     fun openViewer(items: List<Photo>, index: Int) {
         closeViewer()
+        viewerSession++
         viewerPhotos = items
         viewerIndex = index
     }
-    fun openPhoto(photo: Photo) {
+    fun loadViewerWindow(photo: Photo, opening: Boolean) {
         val request = ++viewerRequest
         scope.launch {
             val window = model.viewerWindow(photo)
             if (request != viewerRequest) return@launch
+            if (opening) viewerSession++
+            else if (window == null) return@launch
             viewerWindow = window
             viewerPhotos = window?.items ?: listOf(photo)
             viewerIndex = window?.index ?: 0
         }
     }
+    fun openPhoto(photo: Photo) = loadViewerWindow(photo, opening = true)
     LaunchedEffect(grouped) {
         pendingAnchor?.let {key->
             val section=grouped.sections.indexOfFirst {it.key<=key}.coerceAtLeast(0)
@@ -776,20 +782,20 @@ fun PhotosScreen() {
 
     if (viewerIndex >= 0) {
         val vp = if (viewerPhotos.isNotEmpty()) viewerPhotos else photos
-        key(viewerWindow?.items?.getOrNull(viewerWindow?.index ?: -1)?.let(::pid)) {
+        key(viewerSession) {
             PhotoViewer(vp, viewerIndex, isFav = { pid(it) in favSet }, onToggleFav = { toggleFav(it) }, onInfo = { infoPhoto = it },
                 canTrash = ::canModify, onTrash = { photo -> closeViewer(); pendingDelete = listOf(photo) },
                 onRotate = { rotatePhoto(it) }, onCrop = { cropPhoto = it; closeViewer() },
                 onSettled = { index, photo ->
                     viewerWindow?.let { window ->
                         if ((window.moreBefore && index < 8) || (window.moreAfter && index >= window.items.size - 8)) {
-                            openPhoto(photo)
+                            loadViewerWindow(photo, opening = false)
                         }
                     }
                 }, onClose = ::closeViewer)
         }
     }
-    infoPhoto?.let { p -> InfoDialog(p.source,p.path,onChanged={viewerIndex=-1;reload()}) {infoPhoto=null} }
+    infoPhoto?.let { p -> InfoDialog(p.source,p.path,onChanged={closeViewer();reload()}) {infoPhoto=null} }
     cropPhoto?.let { p ->
         CropScreen(p.source, p.path, onCropped = { cropPhoto = null; reload() }) { cropPhoto = null }
     }
@@ -1274,8 +1280,12 @@ private fun PhotoViewer(photos: List<Photo>, start: Int, isFav: (Photo) -> Boole
     var bgAlpha by remember { mutableStateOf(1f) }   // dims toward 0 as you drag to dismiss
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val pager = rememberPagerState(initialPage = start.coerceIn(0, (photos.size - 1).coerceAtLeast(0))) { photos.size }
-        LaunchedEffect(pager.settledPage, photos) {
-            photos.getOrNull(pager.settledPage)?.let { onSettled(pager.settledPage, it) }
+        val currentPhotos by rememberUpdatedState(photos)
+        val currentOnSettled by rememberUpdatedState(onSettled)
+        LaunchedEffect(pager) {
+            snapshotFlow { pager.settledPage }.collect { index ->
+                currentPhotos.getOrNull(index)?.let { currentOnSettled(index, it) }
+            }
         }
         DisposableEffect(pager.currentPage,photos) {
             val requests=listOf(pager.currentPage-1,pager.currentPage+1,pager.currentPage+2).mapNotNull {idx->
@@ -1285,7 +1295,7 @@ private fun PhotoViewer(photos: List<Photo>, start: Int, isFav: (Photo) -> Boole
         }
         Box(Modifier.fillMaxSize().background(Fh.Dark.copy(alpha = bgAlpha))) {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondBoundsPageCount = 1, pageSpacing = 16.dp,
-                key = { photos[it].source + "|" + photos[it].path }) { i ->
+                key = { pid(photos[it]) }) { i ->
                 val p = photos[i]
                 val settled = i == pager.currentPage && !pager.isScrollInProgress
                 if (p.isVideo) {

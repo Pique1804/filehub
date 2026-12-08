@@ -3,6 +3,7 @@
 package main
 
 import (
+	"container/list"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -38,16 +39,25 @@ const (
 var passwordCheckSlots = make(chan struct{}, 4)
 
 type loginAttempt struct {
+	Key          string
 	Failures     int
 	First        time.Time
 	BlockedUntil time.Time
 }
 
-var (
-	loginAttemptsMu sync.Mutex
-	loginAttempts   = map[string]loginAttempt{}
-	nextLoginSweep  time.Time
-)
+type loginLimiter struct {
+	mu        sync.Mutex
+	entries   map[string]*list.Element
+	order     list.List
+	capacity  int
+	nextSweep time.Time
+}
+
+func newLoginLimiter(capacity int) *loginLimiter {
+	return &loginLimiter{entries: make(map[string]*list.Element), capacity: capacity}
+}
+
+var loginAttempts = newLoginLimiter(maxLoginKeys)
 
 func initAuth() {
 	if len(dummyPasswordHash) == 0 {
@@ -255,33 +265,40 @@ func loginKey(r *http.Request) string {
 }
 
 func loginAllowed(key string) bool {
-	now := time.Now()
-	loginAttemptsMu.Lock()
-	defer loginAttemptsMu.Unlock()
-	if !now.Before(nextLoginSweep) {
-		for key, attempt := range loginAttempts {
-			if !now.Before(attempt.BlockedUntil) && now.Sub(attempt.First) >= loginWindow {
-				delete(loginAttempts, key)
+	return loginAttempts.allowed(key, time.Now())
+}
+
+func (attempt loginAttempt) expired(now time.Time) bool {
+	if !attempt.BlockedUntil.IsZero() {
+		return !now.Before(attempt.BlockedUntil)
+	}
+	return now.Sub(attempt.First) >= loginWindow
+}
+
+func (limiter *loginLimiter) remove(entry *list.Element) {
+	delete(limiter.entries, entry.Value.(loginAttempt).Key)
+	limiter.order.Remove(entry)
+}
+
+func (limiter *loginLimiter) allowed(key string, now time.Time) bool {
+	limiter.mu.Lock()
+	defer limiter.mu.Unlock()
+	if !now.Before(limiter.nextSweep) {
+		for _, entry := range limiter.entries {
+			if entry.Value.(loginAttempt).expired(now) {
+				limiter.remove(entry)
 			}
 		}
-		nextLoginSweep = now.Add(time.Minute)
+		limiter.nextSweep = now.Add(time.Minute)
 	}
-	a, ok := loginAttempts[key]
-	if !ok {
-		return len(loginAttempts) < maxLoginKeys
-	}
-	if !a.BlockedUntil.IsZero() {
-		if now.Before(a.BlockedUntil) {
-			return false
+	if entry := limiter.entries[key]; entry != nil {
+		attempt := entry.Value.(loginAttempt)
+		if !attempt.expired(now) {
+			return attempt.BlockedUntil.IsZero()
 		}
-		delete(loginAttempts, key)
-		return true
+		limiter.remove(entry)
 	}
-	if now.Sub(a.First) >= loginWindow {
-		delete(loginAttempts, key)
-		return true
-	}
-	return a.BlockedUntil.IsZero()
+	return true
 }
 
 func recordLoginFailure(key string) {
@@ -289,24 +306,36 @@ func recordLoginFailure(key string) {
 }
 
 func recordLoginFailureLimit(key string, limit int) {
-	now := time.Now()
-	loginAttemptsMu.Lock()
-	defer loginAttemptsMu.Unlock()
-	a, ok := loginAttempts[key]
-	if !ok && len(loginAttempts) >= maxLoginKeys {
+	loginAttempts.record(key, limit, time.Now())
+}
+
+func (limiter *loginLimiter) record(key string, limit int, now time.Time) {
+	limiter.mu.Lock()
+	defer limiter.mu.Unlock()
+	entry := limiter.entries[key]
+	attempt := loginAttempt{Key: key, First: now}
+	if entry != nil {
+		previous := entry.Value.(loginAttempt)
+		if now.Before(previous.BlockedUntil) {
+			return // Concurrent failures cannot extend an already active block.
+		}
+		if !previous.expired(now) {
+			attempt = previous
+		}
+	}
+	attempt.Failures++
+	if attempt.Failures >= limit {
+		attempt.BlockedUntil = now.Add(loginWindow)
+	}
+	if entry != nil {
+		entry.Value = attempt
+		limiter.order.MoveToFront(entry)
 		return
 	}
-	if ok && now.Before(a.BlockedUntil) {
-		return // Concurrent failures cannot extend an already active block.
+	if len(limiter.entries) >= limiter.capacity {
+		limiter.remove(limiter.order.Back())
 	}
-	if !ok || now.Sub(a.First) > loginWindow {
-		a = loginAttempt{First: now}
-	}
-	a.Failures++
-	if a.Failures >= limit {
-		a.BlockedUntil = now.Add(loginWindow)
-	}
-	loginAttempts[key] = a
+	limiter.entries[key] = limiter.order.PushFront(attempt)
 }
 
 func accountLoginKey(channel, username string) string {
@@ -334,15 +363,20 @@ func recordPasswordFailure(source, account string) {
 }
 
 func clearLoginFailures(key string) {
-	loginAttemptsMu.Lock()
-	delete(loginAttempts, key)
-	loginAttemptsMu.Unlock()
+	loginAttempts.mu.Lock()
+	defer loginAttempts.mu.Unlock()
+	if entry := loginAttempts.entries[key]; entry != nil {
+		loginAttempts.remove(entry)
+	}
 }
 
 func loginRetryAfter(key string) string {
-	loginAttemptsMu.Lock()
-	remaining := time.Until(loginAttempts[key].BlockedUntil)
-	loginAttemptsMu.Unlock()
+	loginAttempts.mu.Lock()
+	var remaining time.Duration
+	if entry := loginAttempts.entries[key]; entry != nil {
+		remaining = time.Until(entry.Value.(loginAttempt).BlockedUntil)
+	}
+	loginAttempts.mu.Unlock()
 	seconds := int((remaining + time.Second - 1) / time.Second)
 	if seconds < 1 {
 		seconds = 1

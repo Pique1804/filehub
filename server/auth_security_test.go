@@ -24,6 +24,7 @@ func authSecurityFixture(t *testing.T) http.Handler {
 	t.Helper()
 	oldDB, oldSecret, oldDummy := db, authSecret, dummyPasswordHash
 	oldSources, oldByName := sources, byName
+	oldAttempts := loginAttempts
 	var err error
 	db, err = sql.Open("sqlite", filepath.Join(t.TempDir(), "auth.db"))
 	if err != nil {
@@ -52,13 +53,13 @@ func authSecurityFixture(t *testing.T) http.Handler {
 	}
 	sources = []Source{{Name: "T", Root: t.TempDir()}}
 	byName = map[string]string{"T": sources[0].Root}
-	loginAttempts = map[string]loginAttempt{}
+	loginAttempts = newLoginLimiter(maxLoginKeys)
 	davCache.Range(func(key, _ any) bool { davCache.Delete(key); return true })
 	t.Cleanup(func() {
 		testDB.Close()
 		db, authSecret, dummyPasswordHash = oldDB, oldSecret, oldDummy
 		sources, byName = oldSources, oldByName
-		loginAttempts = map[string]loginAttempt{}
+		loginAttempts = oldAttempts
 		davCache.Range(func(key, _ any) bool { davCache.Delete(key); return true })
 	})
 	mux := http.NewServeMux()
@@ -280,7 +281,7 @@ func TestDAVAnonymousProbesDoNotConsumeFailures(t *testing.T) {
 			}
 		}
 	}
-	if len(loginAttempts) != 0 {
+	if len(loginAttempts.entries) != 0 {
 		t.Fatal("anonymous probes counted as failed passwords")
 	}
 	if got := davSecurityRequest(h, "writer", authTestOldPassword, "PROPFIND").Code; got != 207 {
@@ -344,14 +345,32 @@ func TestDAVStaleCacheAndRolesFailClosed(t *testing.T) {
 }
 
 func TestLoginBlockUsesBlockedUntil(t *testing.T) {
-	authSecurityFixture(t)
-	loginAttempts["test"] = loginAttempt{First: time.Now().Add(-16 * time.Minute), Failures: 5, BlockedUntil: time.Now().Add(time.Minute)}
-	if loginAllowed("test") {
+	limiter := newLoginLimiter(2)
+	now := time.Now()
+	limiter.record("test", 2, now.Add(-16*time.Minute))
+	limiter.record("test", 2, now.Add(-14*time.Minute))
+	if limiter.allowed("test", now) {
 		t.Fatal("first-window expiry bypassed an active block")
 	}
-	loginAttempts["test"] = loginAttempt{First: time.Now().Add(-16 * time.Minute), Failures: 5, BlockedUntil: time.Now().Add(-time.Second)}
-	if !loginAllowed("test") {
+	if !limiter.allowed("test", now.Add(2*time.Minute)) {
 		t.Fatal("expired block did not release")
+	}
+}
+
+func TestLoginLimiterAdmitsAnUnseenKeyAtCapacity(t *testing.T) {
+	limiter := newLoginLimiter(2)
+	now := time.Now()
+	limiter.record("old", 2, now)
+	limiter.record("active", 1, now)
+	if !limiter.allowed("new", now) {
+		t.Fatal("an unrelated key was rejected by the capacity limit")
+	}
+	limiter.record("new", 1, now)
+	if len(limiter.entries) != 2 || limiter.entries["old"] != nil {
+		t.Fatal("the limiter did not replace its oldest entry")
+	}
+	if limiter.allowed("active", now) || limiter.allowed("new", now) {
+		t.Fatal("tracked keys did not retain their individual limits")
 	}
 }
 

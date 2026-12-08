@@ -105,6 +105,9 @@ func TestAlbumAndOCRReadsUseOneConnection(t *testing.T) {
 		INSERT INTO album_photos VALUES(1,'T','fixture.jpg',1)`); err != nil {
 		t.Fatal(err)
 	}
+	if err := indexAdd("T", "fixture.jpg", "fixture.jpg", false, 1<<20, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
 	for path, handler := range map[string]http.HandlerFunc{
 		"/api/albums/list":        handleAlbumList,
 		"/api/albums/photos?id=1": handleAlbumPhotos,
@@ -119,6 +122,9 @@ func TestAlbumAndOCRReadsUseOneConnection(t *testing.T) {
 			t.Fatalf("album cover was lost: %s", w.Body)
 		}
 	}
+	if got := pendingFiles(true, 1); len(got) != 1 || got[0].path != "fixture.jpg" {
+		t.Fatalf("unexpected OCR queue with one connection: %+v", got)
+	}
 }
 
 func TestTrashPurgesAlbumFavoriteAndMediaJobReferences(t *testing.T) {
@@ -132,7 +138,10 @@ func TestTrashPurgesAlbumFavoriteAndMediaJobReferences(t *testing.T) {
 	}
 	if _, err := db.Exec(`INSERT INTO favorites VALUES('T','fixture.jpg',1);
 		INSERT INTO albums VALUES(1,'fixture',1);
-		INSERT INTO album_photos VALUES(1,'T','fixture.jpg',1)`); err != nil {
+		INSERT INTO album_photos VALUES(1,'T','fixture.jpg',1);
+		INSERT INTO photo_meta(source,path,taken,lat,lon) VALUES('T','fixture.jpg',1,52,21);
+		INSERT INTO shares(token,source,path,isdir,pwhash,expires,created) VALUES('fixture','T','fixture.jpg',0,'',0,1);
+		INSERT INTO file_hashes VALUES('T','fixture.jpg',7,1,'fixture')`); err != nil {
 		t.Fatal(err)
 	}
 	meta, err := deleteFileToTrashRecord("T", photo)
@@ -160,7 +169,7 @@ func TestTrashPurgesAlbumFavoriteAndMediaJobReferences(t *testing.T) {
 	if err := purgeTrashItem(dir, "T", meta.ID); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"favorites", "album_photos", "media_jobs"} {
+	for _, table := range []string{"favorites", "album_photos", "media_jobs", "photo_meta", "shares", "file_hashes"} {
 		var count int
 		if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s: %d records after purge, error=%v", table, count, err)

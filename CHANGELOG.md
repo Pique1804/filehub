@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.40.28
+
+- Keep login attempts bounded while allowing new users to sign in even when the limiter is full.
+- Allow the OCR worker to read the pending queue with one available database connection.
+- Remove stale photo and share metadata when trash is permanently purged. Keep retained file versions under their own policy.
+- Close trash and stop connection polling when leaving the web session. Keep the Android photo dialog open as more photos load.
+- Put the public `install.sh` beside each packaged release archive. Add a regression test for restoring a database over an existing installation.
+
 ## 1.40.27
 
 - Fix SQLite connection contention in albums and OCR status. Keep trashed items out of active photo jobs, public album covers and favorites.

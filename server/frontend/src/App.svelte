@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import TextDocument from './TextDocument.svelte';
   import Icon from './Icon.svelte';
   import SettingsPage from './SettingsPage.svelte';
@@ -1212,7 +1212,17 @@
       if (request === recentRequest) recents = data.items || [];
     } catch {}
   }
-  async function measurePing(){ const t=performance.now(); try{ const r=await fetch('/api/sources',{cache:'no-store'}); serverPing = r.ok ? Math.round(performance.now()-t) : -1; }catch{ serverPing=-1; } }
+  async function measurePing() {
+    const user = currentUser;
+    if (!user || needLogin) return;
+    const started = performance.now();
+    let ping = -1;
+    try {
+      const response = await fetch('/api/sources', {cache:'no-store'});
+      if (response.ok) ping = Math.round(performance.now() - started);
+    } catch { /* Leave the server status unavailable until the next check. */ }
+    if (currentUser === user && !needLogin) serverPing = ping;
+  }
 
   function openText(e) {
     textDoc = { source:e._src || route.source, path:e._path || fullPath(e.name), name:e.name };
@@ -1580,7 +1590,7 @@
       loginBusy = false;
     }
   }
-  async function logout(){try{const response=await fetch('/api/logout',{method:'POST'});if(!response.ok&&response.status!==401)throw new Error(await response.text());}catch(e){error=e.message;return;}clearFileClipboard();draggedItems=null;listingRequest++;recentRequest++;recents=[];loadedFolder=null;leaveSettings();infoOpen=false;infoRequest++;closeMove(true);resetTrashQueue();uploadSession++;uploadManager?.destroy();uploadManager=null;uploads=[];folderUploads=[];galleryRequest++;galleryController?.abort();gallery?.destroy();nextPhotoRequest();placesOpen=false;photosOpen=false;videosOpen=false;photosMore=false;photosLoading=false;photosLoadingMore=false;photoCursor='';photos=[];clearFileSearch();sharesOpen=false;sharesList=[];uploadShareTarget=null;qrToken='';currentUser=''; setProfileSession({role: ''}); needLogin=true; entries=[]; sources=[]; }
+  async function logout(){try{const response=await fetch('/api/logout',{method:'POST'});if(!response.ok&&response.status!==401)throw new Error(await response.text());}catch(e){error=e.message;return;}clearFileClipboard();draggedItems=null;listingRequest++;recentRequest++;recents=[];loadedFolder=null;leaveSettings();leaveTrash();infoOpen=false;infoRequest++;closeMove(true);resetTrashQueue();uploadSession++;uploadManager?.destroy();uploadManager=null;uploads=[];folderUploads=[];galleryRequest++;galleryController?.abort();gallery?.destroy();nextPhotoRequest();placesOpen=false;photosOpen=false;videosOpen=false;photosMore=false;photosLoading=false;photosLoadingMore=false;photoCursor='';photos=[];clearFileSearch();sharesOpen=false;sharesList=[];uploadShareTarget=null;qrToken='';currentUser=''; setProfileSession({role: ''}); needLogin=true; entries=[]; sources=[]; }
 
   async function closeProfiles(refreshSession = false) {
     usersOpen = false;
@@ -1599,13 +1609,19 @@
   let fileInput = $state(), folderInput = $state();
   $effect(() => {
     if (!needLogin) return;
+    if (currentUser) untrack(leaveTrash);
+    serverPing = -1;
     previewOpen = davOpen = usersOpen = serverBackupsOpen = partialUploadsOpen = false;
     previewItem = previewText = textDoc = passwordForm = null;
     uploadShareTarget = null;
     sharesOpen = albumPicker = infoOpen = false;
   });
   fetch('/api/auth').then(r=>r.json()).then(d=>{ if(d.authed){ currentUser=d.username; setProfileSession(d); measurePing(); } else needLogin=true; }).catch(()=>{});
-  setInterval(measurePing, 30000);
+  $effect(() => {
+    if (!currentUser || needLogin) return;
+    const timer = setInterval(measurePing, 30000);
+    return () => clearInterval(timer);
+  });
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} oncopy={clearFileClipboard} onblur={clearFileClipboard} onpaste={pasteFiles} ondragend={() => draggedItems = null} onlanguagechange={() => browserLanguages = [...navigator.languages]} onstorage={(event)=>{preferences.storageChanged(event.key);if(event.key === null || event.key === languageStorageKey) language = readLanguage();}} onkeydown={(e)=>{

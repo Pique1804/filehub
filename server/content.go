@@ -631,9 +631,11 @@ func pendingFiles(ocr bool, limit int) []pend {
 	q := `SELECT f.name,f.path,f.source,f.size FROM files f
 		LEFT JOIN content_meta m ON m.source=f.source AND m.path=f.path
 		WHERE f.isdir=0 AND (m.path IS NULL OR m.size<>f.size OR m.mtime<>f.mtime OR (m.status>=2 AND m.attempts<5 AND m.retry_after<=` + strconv.FormatInt(time.Now().Unix(), 10) + `))`
+	var types map[string]bool
 	if ocr {
 		q += ` AND f.size > ` + strconv.Itoa(ocrMinBytes) +
 			` ORDER BY (f.name LIKE 'Screenshot%' OR f.name LIKE 'Screen Shot%' OR f.path LIKE '%creenshot%') DESC, f.mtime DESC`
+		types = mediaTypeMap()
 	}
 	rows, err := db.Query(q)
 	if err != nil {
@@ -641,7 +643,6 @@ func pendingFiles(ocr bool, limit int) []pend {
 	}
 	defer rows.Close()
 	camera := atoiEnv("FILEHUB_OCR_CAMERA", 1) != 0
-	types := mediaTypeMap()
 	var out []pend
 	for rows.Next() {
 		var p pend

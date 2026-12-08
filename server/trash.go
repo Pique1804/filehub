@@ -363,7 +363,9 @@ func purgeTrashReferences(source, path string) error {
 	dbWriteMu.Lock()
 	defer dbWriteMu.Unlock()
 	var tables []string
-	for _, table := range []string{"file_owners", "media_jobs", "favorites", "album_photos"} {
+	// Version rows also identify retained bytes and are governed by version retention.
+	for _, table := range []string{"file_owners", "media_jobs", "favorites", "album_photos",
+		"photo_meta", "photo_embed", "shares", "media_revision", "file_hashes", "media_types"} {
 		if tableExists(table) {
 			tables = append(tables, table)
 		}
@@ -379,7 +381,11 @@ func purgeTrashReferences(source, path string) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	invalidateMediaCaches()
+	return nil
 }
 
 // sweepTrash purges trash entries older than trashTTL across all sources.

@@ -89,5 +89,5 @@
   .limits { display:grid; grid-template-columns:repeat(auto-fit,minmax(174px,1fr)); gap:10px; }
   label { display:grid; gap:4px; }
   input, select { width:100%; min-width:0; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--panel2); color:var(--text); font:inherit; }
-  [role=alert] { color:var(--red); }
+  [role=alert] { color:var(--err); }
 </style>

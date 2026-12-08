@@ -78,7 +78,7 @@ Android импортирован без squash с HEAD
 1. `make test` запускает тесты Svelte, собирает веб, выполняет `go test` и `go vet` и проверяет Python-утилиты.
 2. `make android-check` выполняет Android unit-тесты и lint и собирает неподписанный APK. Если Gradle установлен вне PATH, задайте `GRADLE_BIN`.
 3. Соберите сервер через `bash server/scripts/build-release.sh /absolute/path/to/server-artifacts`. Для подписанного APK следуйте [инструкции Android](../android/README.md) и используйте ключ предыдущего выпуска.
-4. Сверьте сертификат, версию и SHA-256 APK. Соберите архив через `server/scripts/package-ready.py`, проверьте установку на тестовых данных и загрузите готовые файлы в GitHub Releases.
+4. Сверьте сертификат, версию и SHA-256 APK. Соберите архив через `server/scripts/package-ready.py` и проверьте установку на тестовых данных. Загрузите в GitHub Releases архив и APK с их файлами SHA-256, файл метаданных APK и отдельный `install.sh`, который упаковщик сохраняет рядом с архивом. После публикации проверьте ссылку из README командой `curl -fsSL https://github.com/Pique1804/filehub/releases/latest/download/install.sh | bash -s -- --help`.
 
 Фикстуры EXIF и межъязыкового uploader требуют отдельных прогонов.
 

@@ -53,6 +53,12 @@ def main():
     repo=Path(__file__).resolve().parents[2]
     binary=Path(args.binary);app=Path(args.app_dir);destination=Path(args.output)
     if destination.exists():parser.error('Output already exists; refusing to overwrite')
+    public_installer = destination.with_name('install.sh')
+    installer_script = (repo/'install.sh').read_bytes()
+    if destination == public_installer or public_installer.is_symlink() or (
+        public_installer.exists() and public_installer.read_bytes() != installer_script
+    ):
+        parser.error('Output directory must hold the matching public install.sh')
     try:
         apk_bytes, apk_metadata, version = verified_apk(app)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -165,13 +171,17 @@ fi
 exec bash server/scripts/install-ready.sh --install-dependencies --binary "$bundle_dir/artifacts/filehub" --app-dir "$bundle_dir/artifacts/app" "$@"
 '''
     files['SHA256SUMS']=''.join(hashlib.sha256(data).hexdigest()+'  '+name+'\n' for name,data in sorted(files.items())).encode()
+    if not public_installer.exists():
+        with public_installer.open('xb') as wrapper:
+            wrapper.write(installer_script)
+        public_installer.chmod(0o755)
     with destination.open('xb') as output:
         with tarfile.open(fileobj=output,mode='w:gz') as archive:
             for name,data in sorted(files.items()):
                 info=tarfile.TarInfo('filehub/'+name);info.size=len(data)
                 info.mode=0o755 if name in ('install.sh','artifacts/filehub') else 0o644
                 archive.addfile(info,io.BytesIO(data))
-    print(json.dumps({'archive':str(destination),'bytes':destination.stat().st_size,
+    print(json.dumps({'archive':str(destination),'publicInstaller':str(public_installer),'bytes':destination.stat().st_size,
                       'sha256':hashlib.sha256(destination.read_bytes()).hexdigest(),
                       'serverVersion':expected,'androidVersion':version['versionName'],'builds':False},indent=2))
 

@@ -1,10 +1,10 @@
 {
-  "version": "1.40.27",
-  "androidVersion": "1.40.27",
+  "version": "1.40.28",
+  "androidVersion": "1.40.28",
   "releaseDate": "2026-12-08",
   "changes": [
-    "Fix album and OCR database concurrency and keep photo jobs moving after trash cleanup",
-    "Enforce ownership of resumable upload resources",
-    "Fix photo map controls, WebDAV address copying and background transfers on Android"
+    "Keep login rate limiting bounded without blocking new clients",
+    "Fix OCR queue database concurrency and clean up references after trash is purged",
+    "Keep the Android photo viewer open while loading the next page"
   ]
 }
