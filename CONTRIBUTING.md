@@ -20,5 +20,5 @@ Use the [issue tracker](https://github.com/Pique1804/filehub/issues) for product
 bugs and feature requests. For a bug, include your server and client versions,
 how you installed Filehub and steps to reproduce it with sample data.
 
-Run the checks described in the development notes in your own build environment.
-GitHub's verification workflow runs on manual dispatch.
+Run `make test` locally for the web, Go and Python checks. For Android changes,
+run `make android-check` with JDK 17, Gradle and the Android SDK installed.
