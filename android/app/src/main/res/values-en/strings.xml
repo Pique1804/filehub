@@ -61,7 +61,7 @@
     <string name="backup_wifi_only">Wi-Fi only</string>
     <string name="backup_wifi_mobile">Wi-Fi and mobile data</string>
     <string name="backup_wifi_help">Background uploads use an unmetered network. Works on home Wi-Fi over HTTP or over HTTPS.</string>
-    <string name="backup_https_required">Background backup outside your home network requires HTTPS (over HTTP it runs only on home Wi-Fi without a proxy).</string>
+    <string name="backup_https_required">Background backup needs HTTPS or a local IPv4 server address on your home network without a proxy.</string>
     <string name="backup_mobile_help">Uploads can use any network, including mobile data.</string>
     <string name="backup_sync_now">Sync now</string>
     <string name="backup_management">Backups, queue, and duplicates</string>

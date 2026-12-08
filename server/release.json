@@ -1,8 +1,10 @@
 {
-  "version": "1.40.26",
-  "androidVersion": "1.40.25",
-  "releaseDate": "2026-11-29",
+  "version": "1.40.27",
+  "androidVersion": "1.40.27",
+  "releaseDate": "2026-12-08",
   "changes": [
-    "Fix missing thumbnails for camera JPEGs up to 200 megapixels"
+    "Fix album and OCR database concurrency and keep photo jobs moving after trash cleanup",
+    "Enforce ownership of resumable upload resources",
+    "Fix photo map controls, WebDAV address copying and background transfers on Android"
   ]
 }

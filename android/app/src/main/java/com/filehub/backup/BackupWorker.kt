@@ -75,7 +75,7 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
         p.status=preparing.activity(initialResources); p.syncDone=0
         // Replace any progress left over from an earlier, interrupted attempt.
         setProgress(preparing.workData(initialResources))
-        trySetForeground(fgInfo(preparing, initialResources))
+        trySetFileHubForeground(fgInfo(preparing, initialResources))
         return Net.withBackupSession(ctx, server, user, password) {
             runAuthenticatedBackup(ctx, p, originalScope)
         } ?: run {
@@ -155,7 +155,7 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
             }
             val text=ctx.appResources()
             setProgress(progress.workData(text,synchronized(monitor) { failed }))
-            trySetForeground(fgInfo(progress,text))
+            trySetFileHubForeground(fgInfo(progress,text))
         }
         p.syncStartMs=System.currentTimeMillis(); p.syncRunning=true
         try {
@@ -292,13 +292,14 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
         return if(Build.VERSION.SDK_INT>=29) ForegroundInfo(42,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(42,n)
     }
 
-    private suspend fun trySetForeground(info: ForegroundInfo) {
-        try {
-            setForeground(info)
-        } catch (_: IllegalStateException) {
-            // Android 12+ throws ForegroundServiceStartNotAllowedException when starting FGS from background.
-        } catch (_: SecurityException) {
-            // Continue as a standard WorkManager job if OEM/permission blocks foreground promotion.
-        }
-    }
 }
+
+internal suspend fun CoroutineWorker.trySetFileHubForeground(info: ForegroundInfo): Boolean =
+    try {
+        setForeground(info)
+        true
+    } catch (_: IllegalStateException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }

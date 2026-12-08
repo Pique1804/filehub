@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.40.27
+
+- Fix SQLite connection contention in albums and OCR status. Keep trashed items out of active photo jobs, public album covers and favorites.
+- Harden resumable upload ownership, PDF previews, password change throttling and trusted proxy client addresses.
+- Fix actions on the photo map, malformed web routes, clipboard fallback, preview shortcuts and fractional profile quotas.
+- Keep Android sessions across proxy cookie changes, recover background transfers on Android 12+, and load photo viewer pages on demand.
+- Drain HTTP requests during shutdown and use private space beside the database for manual exports.
+- Add opt-in retention via `FILEHUB_VERSION_RETENTION_DAYS`. Existing version history is retained by default.
+
 ## 1.40.26
 
 - Generate thumbnails for camera JPEGs up to 200 megapixels, including high-resolution Samsung photos.

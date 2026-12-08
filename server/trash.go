@@ -346,16 +346,40 @@ func purgeTrashItem(d *internalDir, source, id string) error {
 	if err := d.root.RemoveAll(id); err != nil {
 		return err
 	}
-	if tableExists("file_owners") {
-		if err := deleteFileOwnerTree(db, source, trashName+"/"+id); err != nil {
-			return err
-		}
+	if err := purgeTrashReferences(source, trashName+"/"+id); err != nil {
+		return err
 	}
 	err := d.root.Remove(id + ".meta")
 	if os.IsNotExist(err) {
 		return nil
 	}
 	return err
+}
+
+func purgeTrashReferences(source, path string) error {
+	if db == nil {
+		return nil
+	}
+	dbWriteMu.Lock()
+	defer dbWriteMu.Unlock()
+	var tables []string
+	for _, table := range []string{"file_owners", "media_jobs", "favorites", "album_photos"} {
+		if tableExists(table) {
+			tables = append(tables, table)
+		}
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, table := range tables {
+		if _, err := tx.Exec("DELETE FROM "+table+" WHERE source=? AND (path=? OR (path>=? AND path<?))",
+			source, path, path+"/", path+"0"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // sweepTrash purges trash entries older than trashTTL across all sources.

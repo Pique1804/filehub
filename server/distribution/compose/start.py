@@ -66,6 +66,7 @@ def configuration():
         "state_dir": str(STATE),
         "backend_port": 18081,
         "socket": str(RUN / "setup.sock"),
+        "trusted_client_ip_proxy": os.environ.get("FILEHUB_CADDY_IP"),
         "storages": [{
             "id": "server",
             "name": "Папка сервера",
@@ -91,10 +92,11 @@ def supervise(launcher, proxy):
                 return 1
         return 0
     finally:
-        for service in services:
-            if service.poll() is None:
-                service.terminate()
-        deadline = monotonic() + 18
+        if len(services) > 1 and services[1].poll() is None:
+            services[1].send_signal(signal.SIGQUIT)
+        if services[0].poll() is None:
+            services[0].terminate()
+        deadline = monotonic() + 25
         for service in services:
             try:
                 service.wait(timeout=max(0, deadline - monotonic()))

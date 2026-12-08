@@ -445,11 +445,17 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
                     .clickable(enabled = !signingOut, interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         signingOut = true
                         scope.launch {
+                            val loader = coil.Coil.imageLoader(ctx)
                             val revoked = withContext(Dispatchers.IO) { Net.revokeSession() }
                             Backup.setAuto(ctx, false); prefs.logout(); Net.clear()
                             androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork("filehub-manual")
                             androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork("filehub-manual-retry")
-                            runCatching { coil.Coil.imageLoader(ctx).memoryCache?.clear() }
+                            loader.memoryCache?.clear()
+                            withContext(Dispatchers.IO) {
+                                runCatching { loader.diskCache?.clear() }
+                                ctx.cacheDir.listFiles()?.filter { it.name.matches(Regex("preview_-?\\d+\\.pdf")) }
+                                    ?.forEach { it.delete() }
+                            }
                             if (!revoked) android.widget.Toast.makeText(ctx, serverLogoutUnavailable, android.widget.Toast.LENGTH_LONG).show()
                             onLogout()
                         }

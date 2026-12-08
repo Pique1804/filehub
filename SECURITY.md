@@ -26,8 +26,9 @@ live databases and personal media out of the report.
   bounded operations for existing eligible filesystems; it does not format disks.
 - Passwords must only be sent to the server selected for that authentication
   attempt. Android updates must preserve the installed signing identity.
-- The Android background photo queue requires HTTPS and checks the configured
-  server's certificate. Manual file access can use HTTP in a trusted home network.
+- The Android background photo queue uses HTTPS with certificate validation or
+  direct HTTP to a private IPv4 address on the same trusted home network without
+  a proxy. Manual file access can also use local hostnames over HTTP.
 - Recovery and phone-delete decisions require checked bytes, not only a pathname
   or an upload-success response. Phone deletion verifies copies over HTTPS or a
   direct HTTP connection to a private IPv4 address on the same trusted home

@@ -415,7 +415,7 @@ class Runtime:
         if self.child and self.child.poll() is None:
             self.child.terminate()
             try:
-                self.child.wait(timeout=10)
+                self.child.wait(timeout=22)
             except subprocess.TimeoutExpired:
                 self.child.kill()
                 self.child.wait()

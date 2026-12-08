@@ -299,11 +299,22 @@ func handleAlbumList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	account, _ := requestProfile(r)
-	rows, err := db.Query(`SELECT a.id,a.name,EXISTS(
+	rows, err := db.QueryContext(r.Context(), `WITH visible_photos AS (
+		SELECT album_id,source,path,added FROM album_photos WHERE path NOT LIKE '.filehub-trash/%'
+	), covers AS (
+		SELECT album_id,source,path,ROW_NUMBER() OVER (PARTITION BY album_id ORDER BY added DESC,source,path) AS rank
+		FROM visible_photos
+	), counts AS (
+		SELECT album_id,count(*) AS total FROM visible_photos GROUP BY album_id
+	)
+	SELECT a.id,a.name,EXISTS(
 		SELECT 1 FROM album_shares s JOIN users u ON u.account_id=s.owner_id
 		WHERE s.album_id=a.id AND s.owner_id!='' AND u.folder_access IS NULL AND u.role IN ('admin','user')
 			AND (?='admin' OR (?='user' AND u.username=?))
-		) FROM albums a ORDER BY a.created DESC`, account.role, account.role, account.username)
+		),COALESCE(n.total,0),COALESCE(c.source,''),COALESCE(c.path,'')
+		FROM albums a LEFT JOIN counts n ON n.album_id=a.id
+		LEFT JOIN covers c ON c.album_id=a.id AND c.rank=1
+		ORDER BY a.created DESC`, account.role, account.role, account.username)
 	if err != nil {
 		writeJSON(w, map[string]any{"albums": out})
 		return
@@ -311,12 +322,9 @@ func handleAlbumList(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	for rows.Next() {
 		var a album
-		if rows.Scan(&a.ID, &a.Name, &a.ShareActive) != nil {
+		if rows.Scan(&a.ID, &a.Name, &a.ShareActive, &a.Count, &a.CoverSource, &a.CoverPath) != nil {
 			continue
 		}
-		db.QueryRow(`SELECT count(*) FROM album_photos WHERE album_id=?`, a.ID).Scan(&a.Count)
-		// cover = most recently added photo
-		db.QueryRow(`SELECT source,path FROM album_photos WHERE album_id=? ORDER BY added DESC LIMIT 1`, a.ID).Scan(&a.CoverSource, &a.CoverPath)
 		out = append(out, a)
 	}
 	writeJSON(w, map[string]any{"albums": out})
@@ -352,7 +360,10 @@ func handleAlbumRemove(w http.ResponseWriter, r *http.Request) {
 func handleAlbumPhotos(w http.ResponseWriter, r *http.Request) {
 	out := []Photo{}
 	id := r.URL.Query().Get("id")
-	rows, err := db.Query(`SELECT ap.source, ap.path, f.name, f.mtime, f.size
+	taken := photoTakenMap()
+	revisions := mediaRevisionMap()
+	types := mediaTypeMap()
+	rows, err := db.QueryContext(r.Context(), `SELECT ap.source, ap.path, f.name, f.mtime, f.size
 		FROM album_photos ap JOIN files f ON f.source=ap.source AND f.path=ap.path
 		WHERE ap.album_id=?`, id)
 	if err != nil {
@@ -360,9 +371,6 @@ func handleAlbumPhotos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rows.Close()
-	taken := photoTakenMap()
-	revisions := mediaRevisionMap()
-	types := mediaTypeMap()
 	for rows.Next() {
 		var src, path, name string
 		var mt, size int64

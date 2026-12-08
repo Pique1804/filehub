@@ -108,6 +108,9 @@
   let uploadShareTarget = $state(null);
   let davOpen = $state(false);
   let textDoc = $state(null);
+  let passwordForm = $state(null);
+  let passwordBusy = $state(false);
+  let passwordError = $state('');
   let linkedTextOpened = false;
   $effect(() => {
     if (!currentUser || linkedTextOpened) return;
@@ -322,8 +325,13 @@
     const h = hash.slice(1);
     if(!h || h === '/trash') return { source:null, path:'' };
     const bar = h.indexOf('|');
-    if(bar < 0) return { source:decodeURIComponent(h), path:'' };
-    return { source:decodeURIComponent(h.slice(0,bar)), path:decodeURIComponent(h.slice(bar+1)) };
+    try {
+      if(bar < 0) return { source:decodeURIComponent(h), path:'' };
+      return { source:decodeURIComponent(h.slice(0,bar)), path:decodeURIComponent(h.slice(bar+1)) };
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      return { source:null, path:'' };
+    }
   }
   function go(source, path){ nextPhotoRequest(); photosLoading=false; photosOpen=false; placesOpen=false; videosOpen=false; location.hash = source ? enc(source)+'|'+enc(path||'') : ''; }
   const fmtSize = n => format.size(n);
@@ -783,14 +791,34 @@
     trashRunning = false;
   }
 
-  async function shareItem(it){
-    const password = prompt(t('sharePassword'),''); if(password===null) return;
-    const days = prompt(t('shareDays'),''); if(days===null) return;
-    try{
-      const r = await apiPost('/api/share/create',{source:it._src || route.source,path:it._path || fullPath(it.name),password,days});
-      const url = location.origin + (await r.json()).url;
-      try{ await navigator.clipboard.writeText(url); showToast(t('linkCopied')); }catch{ prompt(t('copyLinkPrompt'), url); }
-    }catch(err){ error=err.message; }
+  function shareItem(it) {
+    passwordError = '';
+    passwordForm = {source:it._src || route.source, path:it._path || fullPath(it.name)};
+  }
+  async function submitPasswordForm(event) {
+    event.preventDefault();
+    if (passwordBusy || !passwordForm || needLogin) return;
+    const form = event.currentTarget;
+    const state = passwordForm;
+    const data = Object.fromEntries(new FormData(form));
+    passwordBusy = true;
+    passwordError = '';
+    try {
+      if (state.change) {
+        await apiPost('/api/password', data);
+        if (passwordForm === state) showToast(t('passwordChanged'));
+      } else {
+        const response = await apiPost('/api/share/create', {...state, ...data});
+        const {url} = await response.json();
+        if (passwordForm === state) await copySharedURL(location.origin + url);
+      }
+      if (passwordForm === state) {
+        form.reset();
+        passwordForm = null;
+      }
+    } catch (error) {
+      if (passwordForm === state) passwordError = error.message;
+    } finally { passwordBusy = false; }
   }
 
   async function loadChildren(path) {
@@ -1066,7 +1094,7 @@
   }
 
   // change own password
-  async function changePassword(){ const cur=prompt(t('currentPassword')); if(!cur) return; const nw=prompt(t('newPassword')); if(!nw) return; try{ await apiPost('/api/password',{current:cur,new:nw}); showToast(t('passwordChanged')); }catch(e){ alert(e.message); } }
+  function changePassword() { passwordError = ''; passwordForm = {change:true}; }
 
   // uploads (TUS)
   function uploadFiles(fileset, target = route, rejectedEntries = 0){
@@ -1260,14 +1288,14 @@
     photoSelectionMode = true;
   }
 
-  function photoActions(photo) {
+  function photoActions(photo, open = () => openPhoto(photo), allowSelection = true) {
     const entry = asEntry(photo);
     const actions = [
-      entryAction('preview', 'searchPreview', () => openPhoto(photo)),
-      entryAction('check', selectedPhotoKeys.has(photoKey(photo)) ? 'clearSelection' : 'selectPhotos',
-        () => togglePhotoSelection(photo)),
+      entryAction('preview', 'searchPreview', open),
       entryAction('download', 'download', () => dlResult(photo)),
     ];
+    if (allowSelection) actions.splice(1, 0,
+      entryAction('check', selectedPhotoKeys.has(photoKey(photo)) ? 'clearSelection' : 'selectPhotos', () => togglePhotoSelection(photo)));
     if (canShare && currentRole !== 'viewer') actions.push(entryAction('link', 'shareLink', () => shareItem(entry)));
     if (canWrite && !limitedProfile) actions.push(entryAction('photos', 'toAlbum', () => showAlbumPicker([entry])));
     if (canWritePath(photo.source, photo.path)) {
@@ -1569,11 +1597,23 @@
   }
 
   let fileInput = $state(), folderInput = $state();
+  $effect(() => {
+    if (!needLogin) return;
+    previewOpen = davOpen = usersOpen = serverBackupsOpen = partialUploadsOpen = false;
+    previewItem = previewText = textDoc = passwordForm = null;
+    uploadShareTarget = null;
+    sharesOpen = albumPicker = infoOpen = false;
+  });
   fetch('/api/auth').then(r=>r.json()).then(d=>{ if(d.authed){ currentUser=d.username; setProfileSession(d); measurePing(); } else needLogin=true; }).catch(()=>{});
   setInterval(measurePing, 30000);
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} oncopy={clearFileClipboard} onblur={clearFileClipboard} onpaste={pasteFiles} ondragend={() => draggedItems = null} onlanguagechange={() => browserLanguages = [...navigator.languages]} onstorage={(event)=>{preferences.storageChanged(event.key);if(event.key === null || event.key === languageStorageKey) language = readLanguage();}} onkeydown={(e)=>{
+  if (e.defaultPrevented) return;
+  if (passwordForm) {
+    if (e.key === 'Escape' && !passwordBusy) passwordForm = null;
+    return;
+  }
   handleFileShortcut(e);
   if(e.key==='Escape'){
     if(usersOpen)return;
@@ -1685,7 +1725,26 @@
   {/key}
 {/if}
 
-{#if previewOpen}
+{#if passwordForm && !needLogin}
+  <div class="modal-bg password-overlay">
+    <form class="modal password-form" use:focusModal onsubmit={submitPasswordForm} aria-label={t(passwordForm.change ? 'changePassword' : 'shareLink')}>
+      <div class="mhead"><strong>{t(passwordForm.change ? 'changePassword' : 'shareLink')}</strong><span class="fl"></span>
+        <button type="button" class="xbtn" aria-label={t('close')} onclick={() => passwordForm = null} disabled={passwordBusy}><Icon name="close"/></button>
+      </div>
+      {#if passwordForm.change}
+        <label>{t('currentPassword')}<input type="password" name="current" autocomplete="current-password" required /></label>
+        <label>{t('newPassword')}<input type="password" name="new" autocomplete="new-password" minlength="12" required /></label>
+      {:else}
+        <label>{t('sharePassword')}<input type="password" name="password" autocomplete="new-password" /></label>
+        <label>{t('shareDays')}<input type="number" name="days" min="0" step="1" /></label>
+      {/if}
+      {#if passwordError}<p class="lerr" role="alert">{passwordError}</p>{/if}
+      <button type="submit" class="primary" disabled={passwordBusy}>{t(passwordForm.change ? 'save' : 'shareLink')}</button>
+    </form>
+  </div>
+{/if}
+
+{#if previewOpen && !needLogin}
   <div class="pv-bg">
     <div class="pv-head">
       <button class="pvbtn" onclick={closePreview} title={t('closeEscape')} aria-label={t('close')}><Icon name="close"/></button>
@@ -1794,7 +1853,7 @@
   <div class="modal-bg" onclick={()=>davOpen=false}><div class="modal" onclick={(e)=>e.stopPropagation()}>
     <div class="mhead"><span class="pv-name">{t('webdav')}</span><span class="fl"></span><button class="xbtn" onclick={()=>davOpen=false} aria-label={t('close')}><Icon name="close"/></button></div>
     <div class="davbody">
-      <div class="davurl"><code>{davUrl}</code><button class="ghost sm" onclick={()=>navigator.clipboard.writeText(davUrl).then(()=>showToast(t('copied'))).catch(()=>{})}>{t('copy')}</button></div>
+      <div class="davurl"><code>{davUrl}</code><button class="ghost sm" onclick={() => copySharedURL(davUrl)}>{t('copy')}</button></div>
       <p class="davnote">{t('davCredentials', {username:currentUser})}</p>
       <details open><summary>{t('davWindows')}</summary>
         <ol>
@@ -2035,7 +2094,7 @@
         {/if}
       </div>
       {#if placesOpen}
-        <div class="photo-map-view"><PlacesView {locale} {t} onopen={openPhoto} onback={closePlaces}/></div>
+        <div class="photo-map-view"><PlacesView {locale} {t} actionsFor={photoActions} onopen={openPhoto} onback={closePlaces}/></div>
       {/if}
     {:else}
       {#snippet queryTags()}
@@ -2445,6 +2504,10 @@
 
   .modal-bg{position:fixed;inset:0;background:rgba(10,16,36,.35);display:flex;align-items:center;justify-content:center;z-index:90;padding:20px}
   .modal{background:var(--panel);border:1px solid var(--border);border-radius:22px;padding:20px;width:480px;max-width:94vw;display:flex;flex-direction:column;box-shadow:0 24px 70px rgba(15,25,60,.2)}
+  .password-overlay{z-index:140}
+  .password-form{gap:12px}
+  .password-form label{display:grid;gap:6px}
+  .password-form input{width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:var(--text);font:inherit}
   .mtitle{margin:0 0 10px;font-size:16px;font-weight:700}
   .mhead{display:flex;align-items:center;padding:0 0 12px}
   .xbtn{width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--panel);cursor:pointer;color:var(--text2);font-size:14px}

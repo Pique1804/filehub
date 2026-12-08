@@ -224,7 +224,8 @@ func handlePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	ext := strings.ToLower(filepath.Ext(full))
 	if ext == ".pdf" {
-		http.ServeFile(w, r, full) // already a PDF; ServeFile adds range + content-type
+		originalHeaders(w, full, true)
+		http.ServeFile(w, r, full)
 		return
 	}
 	if isOffice(full) {
@@ -242,7 +243,7 @@ func handlePreview(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "preview failed", http.StatusUnsupportedMediaType)
 			return
 		}
-		w.Header().Set("Content-Type", "application/pdf")
+		originalHeaders(w, pdf, true)
 		if isSpreadsheet(full) {
 			w.Header().Set("X-FileHub-Preview-Pages", fmt.Sprint(spreadsheetPreviewPages))
 		}

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Process
+import android.os.SystemClock
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.work.*
@@ -76,14 +77,21 @@ class ManualUploadWorker(ctx: Context,params: WorkerParameters):CoroutineWorker(
                 val item=MediaScanner.Item(UUID.fromString(job.id).mostSignificantBits,job.name,Uri.fromFile(File(job.file)),isVideoName(job.name),0,job.size,job.modified,"__shared__")
                 ledger.enqueue(scope,item)
                 try{
-                    setForeground(foreground(job.name,0,job.size))
+                    val promoted = trySetFileHubForeground(foreground(job.name,0,job.size))
                     Api.ensureFolder(job.source,job.folder)
                     queue.state(job.id,"uploading")
                     val context=currentCoroutineContext()
+                    var lastNotification = SystemClock.elapsedRealtime()
                     val receipt=ResumableUploader.upload(ctx,p,item,ledger,scope,{context.ensureActive();check(Prefs(ctx).accountScope()==account) {
                         ctx.appResources().getString(R.string.transfer_ui_share_account_changed)
                     }},
-                        {bytes,_->setForegroundAsync(foreground(job.name,bytes,job.size))},{},targetSource=job.source,targetFolder=job.folder)
+                        { bytes, _ ->
+                            val now = SystemClock.elapsedRealtime()
+                            if (promoted && now - lastNotification >= 750) {
+                                lastNotification = now
+                                setForegroundAsync(foreground(job.name,bytes,job.size))
+                            }
+                        },{},targetSource=job.source,targetFolder=job.folder)
                     ledger.put(scope,item,receipt.path,receipt.sha256);queue.state(job.id,"complete")
                     // Only discard our private staging copy after the durable receipt.
                     File(job.file).delete()

@@ -3,8 +3,10 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +14,49 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+func sweepPhotoVersions(cutoff time.Time) error {
+	type storedVersion struct{ id, source, name string }
+	var expired []storedVersion
+	rows, err := db.Query(`SELECT id,stored_source,stored FROM photo_versions WHERE created<? ORDER BY created`, cutoff.Unix())
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var version storedVersion
+		if err = rows.Scan(&version.id, &version.source, &version.name); err != nil {
+			rows.Close()
+			return err
+		}
+		expired = append(expired, version)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, version := range expired {
+		root, ok := byName[version.source]
+		if !ok || !privateLeaf(version.name) || version.name != version.id+filepath.Ext(version.name) {
+			continue
+		}
+		fileMutationMu.Lock()
+		dir, err := openInternalDir(root, ".filehub-versions", false)
+		if err == nil {
+			err = dir.root.Remove(version.name)
+			dir.Close()
+			if err == nil || errors.Is(err, os.ErrNotExist) {
+				_, err = db.Exec(`DELETE FROM photo_versions WHERE id=? AND stored_source=? AND stored=?`,
+					version.id, version.source, version.name)
+			}
+		}
+		fileMutationMu.Unlock()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("filehub: expired version cleanup: %v", err)
+		}
+	}
+	return nil
+}
 
 type photoVersion struct {
 	ID        string `json:"id"`

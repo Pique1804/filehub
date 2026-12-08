@@ -61,7 +61,7 @@
     <string name="backup_wifi_only">Только Wi-Fi</string>
     <string name="backup_wifi_mobile">Wi-Fi + моб.</string>
     <string name="backup_wifi_help">Фоновая загрузка использует сеть без лимита трафика. Работает в домашнем Wi-Fi по HTTP или по HTTPS.</string>
-    <string name="backup_https_required">Для копирования вне домашней сети нужен HTTPS (по HTTP загрузка работает только в домашнем Wi-Fi без прокси).</string>
+    <string name="backup_https_required">Для автобэкапа нужен HTTPS или локальный IPv4-адрес сервера в домашней сети без прокси.</string>
     <string name="backup_mobile_help">Загрузка по любой сети, включая мобильный интернет.</string>
     <string name="backup_sync_now">Синхронизировать сейчас</string>
     <string name="backup_management">Копии, очередь и дубликаты</string>

@@ -234,11 +234,14 @@ func handleCopy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := copyPathBeforePublish(full, dest, checkCopy); err != nil {
+	if err := copyPathBeforePublish(full, dest, checkCopy, true); err != nil {
 		if writeQuotaError(w, err) {
 			return
 		}
-		if errors.Is(err, unix.EEXIST) {
+		if errors.Is(err, fs.ErrInvalid) {
+			http.Error(w, "cannot copy that item into the destination", http.StatusBadRequest)
+			return
+		} else if errors.Is(err, unix.EEXIST) {
 			http.Error(w, "destination exists", http.StatusConflict)
 			return
 		}
@@ -255,10 +258,10 @@ func handleCopy(w http.ResponseWriter, r *http.Request) {
 // copyPath builds a private copy in the destination directory and publishes it
 // atomically, without replacing a name another request creates mid-copy.
 func copyPath(src, dst string) error {
-	return copyPathBeforePublish(src, dst, nil)
+	return copyPathBeforePublish(src, dst, nil, false)
 }
 
-func copyPathBeforePublish(src, dst string, check func(string) error) error {
+func copyPathBeforePublish(src, dst string, check func(string) error, skipInternal bool) error {
 	info, err := os.Lstat(src)
 	if err != nil {
 		return err
@@ -267,6 +270,26 @@ func copyPathBeforePublish(src, dst string, check func(string) error) error {
 		return fs.ErrInvalid
 	}
 	parent := filepath.Dir(dst)
+	if info.IsDir() {
+		physical, err := filepath.EvalSymlinks(parent)
+		if err != nil {
+			return err
+		}
+		for {
+			ancestor, err := os.Stat(physical)
+			if err != nil {
+				return err
+			}
+			if os.SameFile(info, ancestor) {
+				return fs.ErrInvalid
+			}
+			next := filepath.Dir(physical)
+			if next == physical {
+				break
+			}
+			physical = next
+		}
+	}
 	var tmp string
 	if info.IsDir() {
 		tmp, err = os.MkdirTemp(parent, ".filehub-copy-*")
@@ -282,7 +305,7 @@ func copyPathBeforePublish(src, dst string, check func(string) error) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if err := copyPathStaged(src, tmp, info); err != nil {
+	if err := copyPathStaged(src, tmp, info, skipInternal); err != nil {
 		return err
 	}
 	if check != nil {
@@ -305,7 +328,7 @@ func copyPathBeforePublish(src, dst string, check func(string) error) error {
 }
 
 // copyPathStaged only writes under a newly-created, private staging path.
-func copyPathStaged(src, dst string, info os.FileInfo) error {
+func copyPathStaged(src, dst string, info os.FileInfo, skipInternal bool) error {
 	if !info.IsDir() {
 		return copyFileTo(src, dst, info)
 	}
@@ -315,6 +338,12 @@ func copyPathStaged(src, dst string, info os.FileInfo) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if skipInternal && p != src && strings.HasPrefix(d.Name(), ".filehub-") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		rel, e := filepath.Rel(src, p)
 		if e != nil {

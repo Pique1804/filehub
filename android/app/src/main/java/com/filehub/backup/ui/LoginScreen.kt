@@ -68,7 +68,7 @@ fun LoginScreen(prefs: Prefs, onLoggedIn: () -> Unit) {
 
             FhCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp)) {
-                    OutlinedTextField(server, { server = it; pass = "" }, enabled = !busy, placeholder = { Text("http://filehub.local:8080") }, label = { Text(appString(R.string.login_server)) }, singleLine = true,
+                    OutlinedTextField(server, { server = it; pass = "" }, enabled = !busy, placeholder = { Text("http://192.168.1.10:8080") }, label = { Text(appString(R.string.login_server)) }, singleLine = true,
                         leadingIcon = { Icon(Icons.Outlined.Dns, null) },
                         shape = RoundedCornerShape(12.dp), colors = fieldColors,
                         modifier = Modifier.fillMaxWidth())

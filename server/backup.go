@@ -27,7 +27,7 @@ func dbPath() string { return env("FILEHUB_DB", "/opt/filehub/index.db") }
 // always server-controlled (temp/backup dir), never user input, but be safe anyway.
 func sqlQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
-// vacuumInto writes a consistent snapshot of the live DB to dst (dst must not exist).
+// vacuumInto writes a consistent snapshot of the live DB to an empty destination.
 func vacuumInto(dst string) error {
 	if db == nil {
 		return fmt.Errorf("db not ready")
@@ -38,9 +38,13 @@ func vacuumInto(dst string) error {
 
 // handleBackup streams a fresh consistent snapshot as a download (admin only).
 func handleBackup(w http.ResponseWriter, r *http.Request) {
-	tmp := filepath.Join(os.TempDir(), fmt.Sprintf("filehub-backup-%d.db", time.Now().UnixNano()))
-	os.Remove(tmp)
-	defer os.Remove(tmp)
+	dir, err := os.MkdirTemp(filepath.Dir(dbPath()), ".filehub-backup-*")
+	if err != nil {
+		http.Error(w, "could not prepare backup", http.StatusInternalServerError)
+		return
+	}
+	defer os.RemoveAll(dir)
+	tmp := filepath.Join(dir, "index.db")
 	if err := vacuumInto(tmp); err != nil {
 		http.Error(w, "backup failed: "+err.Error(), http.StatusInternalServerError)
 		return

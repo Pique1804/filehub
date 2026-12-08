@@ -54,6 +54,27 @@ class PhotoCache(ctx: Context): SQLiteOpenHelper(ctx,"photo_cache.db",null,3), j
     private fun Cursor.photo()=Photo(getString(0),getString(1),getString(2),getLong(3),getInt(4)!=0,getString(5),getLong(6))
     fun page(account:String,offset:Int,count:Int,favorites:Boolean=false):List<Photo> = readableDatabase.rawQuery("SELECT name,path,source,mod_time,video,revision,size FROM photos WHERE account=?"+filter(favorites)+order+" LIMIT ? OFFSET ?",arrayOf(account,count.toString(),offset.toString())).use { c -> buildList {while(c.moveToNext())add(c.photo())} }
     fun load(account:String,favorites:Boolean=false)=page(account,0,Int.MAX_VALUE,favorites)
+    data class ViewerWindow(val items: List<Photo>, val index: Int, val moreBefore: Boolean, val moreAfter: Boolean)
+
+    fun viewerWindow(account: String, anchor: Photo, favorites: Boolean): ViewerWindow? {
+        val center = selected(account, setOf(anchor.source + "|" + anchor.path)).singleOrNull() ?: return null
+        val count = 60
+        fun neighbors(before: Boolean): List<Photo> {
+            val time = if (before) ">" else "<"
+            val name = if (before) "<" else ">"
+            val direction = if (before) "ASC,source DESC,path DESC" else "DESC,source,path"
+            val args = arrayOf(account, center.modTime.toString(), center.modTime.toString(), center.source, center.path, (count + 1).toString())
+            return readableDatabase.rawQuery(
+                "SELECT name,path,source,mod_time,video,revision,size FROM photos WHERE account=?" + filter(favorites) +
+                    " AND (mod_time $time ? OR (mod_time=? AND (source,path) $name (?,?))) ORDER BY mod_time $direction LIMIT ?",
+                args,
+            ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.photo()) } }
+        }
+        val before = neighbors(true)
+        val after = neighbors(false)
+        val previous = before.take(count).asReversed()
+        return ViewerWindow(previous + center + after.take(count), previous.size, before.size > count, after.size > count)
+    }
     fun ids(account:String,favorites:Boolean=false):List<String> = readableDatabase.rawQuery("SELECT pid FROM photos WHERE account=?"+filter(favorites)+order,arrayOf(account)).use { c ->buildList {while(c.moveToNext())add(c.getString(0))} }
     fun selected(account:String,ids:Set<String>):List<Photo> = ids.toList().chunked(400).flatMap { batch ->
         readableDatabase.rawQuery("SELECT name,path,source,mod_time,video,revision,size FROM photos WHERE account=? AND pid IN (${batch.joinToString(","){"?"}})"+order,(listOf(account)+batch).toTypedArray()).use { c ->buildList {while(c.moveToNext())add(c.photo())} }

@@ -1,6 +1,6 @@
 services:
   filehub:
-    image: filehub-local:${FILEHUB_IMAGE_TAG:-1.40.20}
+    image: filehub-local:${FILEHUB_IMAGE_TAG:-1.40.27}
     build:
       context: ./server/distribution/compose
       additional_contexts:
@@ -21,6 +21,12 @@ services:
     stop_grace_period: 30s
     environment:
       FILEHUB_PUBLIC_URL: "${FILEHUB_PUBLIC_URL:-http://localhost:8080}"
+      FILEHUB_CADDY_IP: "${FILEHUB_CADDY_IP:-172.30.251.6}"
+      FILEHUB_VERSION_RETENTION_DAYS: "${FILEHUB_VERSION_RETENTION_DAYS:-0}"
+    networks:
+      default: {}
+      proxy:
+        aliases: [filehub-caddy-upstream]
     ports:
       - target: 8080
         published: "${FILEHUB_PORT:-8080}"
@@ -49,6 +55,10 @@ services:
       - filehub
     environment:
       FILEHUB_DOMAIN: "${FILEHUB_DOMAIN:-localhost}"
+    networks:
+      default: {}
+      proxy:
+        ipv4_address: "${FILEHUB_CADDY_IP:-172.30.251.6}"
     ports:
       - "80:80"
       - "443:443"
@@ -60,3 +70,10 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+
+networks:
+  proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: "${FILEHUB_PROXY_SUBNET:-172.30.251.0/29}"

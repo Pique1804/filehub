@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install a first-run UI around an already published binary. Never builds."""
 import argparse
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -44,6 +45,8 @@ def render_nginx(catalog, prefix, listen):
     forwarded_scheme = 'https' if public.scheme == 'https' else '$scheme'
     upstream = 'http://unix:' + catalog['socket'] + ':'
     install = f'proxy_pass {upstream}; proxy_set_header Host $http_host; proxy_set_header X-Real-IP $remote_addr;'
+    proxy_ip = catalog.get('trusted_client_ip_proxy')
+    real_ip = f'set_real_ip_from {ipaddress.ip_address(proxy_ip)}; real_ip_header X-Real-IP;' if proxy_ip else ''
     return f'''worker_processes 1;
 pid {prefix}/nginx.pid;
 error_log stderr warn;
@@ -61,6 +64,7 @@ http {{
   server {{
     listen {listen};
     server_name {host};
+    {real_ip}
     location = /_fh_gate {{
       internal;
       proxy_pass {upstream}/api/onboarding/gate;
@@ -108,8 +112,6 @@ http {{
       proxy_buffering off;
       proxy_request_buffering off;
       proxy_read_timeout 3600s;
-      sub_filter_once on;
-      sub_filter '</body>' '<a href="/connect" style="position:fixed;right:16px;bottom:70px;z-index:100;background:#006DE2;color:white;border-radius:10px;padding:10px 16px;font:600 12px Golos Text,system-ui;text-decoration:none;box-shadow:0 2px 8px #0002">Телефон и хранилища</a></body>';
     }}
   }}
 }}

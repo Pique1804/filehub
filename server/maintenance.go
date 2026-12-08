@@ -177,6 +177,7 @@ func mediaRevisionMap() map[string]string {
 	}
 	return out
 }
+
 var mediaWake = make(chan struct{}, 1)
 
 func wakeMediaWorker() {
@@ -208,7 +209,8 @@ func queueMedia(source, path string) error {
 	return err
 }
 func processMediaJobs() bool {
-	rows, err := db.Query(`SELECT source,path FROM media_jobs WHERE attempts<5 AND next_try<=? LIMIT 20`, time.Now().Unix())
+	rows, err := db.Query(`SELECT source,path FROM media_jobs
+		WHERE attempts<5 AND next_try<=? AND path NOT LIKE '.filehub-trash/%' LIMIT 20`, time.Now().Unix())
 	type job struct{ s, p string }
 	jobs := []job{}
 	if err == nil {
@@ -220,12 +222,14 @@ func processMediaJobs() bool {
 		}
 		rows.Close()
 	}
+	advanced := 0
 	for _, j := range jobs {
 		full, ok := safePath(j.s, j.p)
-		if !ok {
-			continue
+		var st os.FileInfo
+		e := os.ErrInvalid
+		if ok {
+			st, e = os.Lstat(full)
 		}
-		st, e := os.Lstat(full)
 		if e == nil && !st.Mode().IsRegular() {
 			e = os.ErrInvalid
 		}
@@ -253,13 +257,18 @@ func processMediaJobs() bool {
 			}
 			if e == nil {
 				_, e = db.Exec(`DELETE FROM media_jobs WHERE source=? AND path=?`, j.s, j.p)
+				if e == nil {
+					advanced++
+				}
 			}
 		}
 		if e != nil {
-			db.Exec(`UPDATE media_jobs SET attempts=attempts+1,next_try=?,error=? WHERE source=? AND path=?`, time.Now().Add(5*time.Minute).Unix(), e.Error(), j.s, j.p)
+			if _, err := db.Exec(`UPDATE media_jobs SET attempts=attempts+1,next_try=?,error=? WHERE source=? AND path=?`, time.Now().Add(5*time.Minute).Unix(), e.Error(), j.s, j.p); err == nil {
+				advanced++
+			}
 		}
 	}
-	return len(jobs) == 20
+	return advanced == 20
 }
 func mediaWorker() {
 	for {

@@ -17,6 +17,13 @@ test('timeline packs rows without losing photos across date boundaries',()=>{
  assert.deepEqual(rows.filter(r=>r.photos).flatMap(r=>r.photos),list);
  assert.deepEqual(rows.filter(r=>r.photos).map(r=>r.photos.length),[3,2,2]);
 });
+test('timeline dates have unique keys when a day appears in several sections', () => {
+  const second = {...p, path:'other.jpg', modTime:p.modTime - 86400};
+  const third = {...p, path:'third.jpg'};
+  const dates = timelineRows([p, second, third], 3).filter(row => row.type === 'date');
+  assert.equal(new Set(dates.map(row => row.key)).size, 3);
+  assert.equal(dates[0].date, dates[2].date);
+});
 test('desktop grid goes from compact cells at one third of the original width to large cells', () => {
   for (const width of [620, 1050, 1750, 2200]) {
     const layouts = ['compact', 'small', 'medium', 'large'].map(size => photoGridLayout(width, size, true));

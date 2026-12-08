@@ -125,7 +125,7 @@ class PhotoLibraryModel(app:Application):AndroidViewModel(app) {
         withContext(Dispatchers.IO){cache.saveFavorites(account,favorites.value)}
         if(favoritesOnly)rebuild()
     }}}
-    suspend fun all()=withContext(Dispatchers.IO){cache.load(account,favoritesOnly)}
+    suspend fun viewerWindow(photo: Photo) = withContext(Dispatchers.IO) { cache.viewerWindow(account, photo, favoritesOnly) }
     suspend fun ids()=withContext(Dispatchers.IO){cache.ids(account,favoritesOnly)}
     suspend fun selected(ids:Set<String>)=withContext(Dispatchers.IO){cache.selected(account,ids)}
     override fun onCleared(){generationJob?.cancel();sources.forEach {it.invalidate()};cache.close()}

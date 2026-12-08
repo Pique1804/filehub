@@ -54,7 +54,8 @@ object Backup {
         }
         changed(ctx);ensureScheduled(ctx)
         val wake=OneTimeWorkRequestBuilder<BackupWakeWorker>().setInitialDelay(3,TimeUnit.SECONDS)
-            .setBackoffCriteria(BackoffPolicy.LINEAR,30,TimeUnit.SECONDS).build()
+            .setBackoffCriteria(BackoffPolicy.LINEAR,30,TimeUnit.SECONDS)
+            .setConstraints(constraints(Prefs(ctx))).build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("filehub-wakeup",ExistingWorkPolicy.KEEP,wake)
         return true
     }

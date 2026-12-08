@@ -6,7 +6,7 @@
   import PhotoTimeline from './PhotoTimeline.svelte';
   import { filterPlaces, placesGeoJSON, photoKey } from './media-utils.js';
   import { formats } from './i18n.js';
-  let { onopen, onback, locale, t } = $props();
+  let { onopen, onback, actionsFor, locale, t } = $props();
   const format = $derived(formats(locale));
   let container = $state(), map = $state.raw(), places = $state([]), selected = $state([]);
   let loading = $state(true), error = $state(''), tileError = $state(''), from = $state(''), to = $state(''), source = $state('');
@@ -109,7 +109,7 @@
     <div class="map" bind:this={container} aria-label={t('photoMap')}></div>
     <button class="secondary map-area" type="button" onclick={visiblePhotos} disabled={!ready}>{t('mapAreaPhotos')}</button>
     {#if loading}<div class="loading" role="status">{t('mapLoading')}</div>{/if}
-    {#if selected.length}<aside><div class="selection-head"><strong>{format.plural('photoCount', selected.length)}</strong><button aria-label={t('closePhotoList')} onclick={() => selected=[]}>✕</button></div><PhotoTimeline photos={selected} {locale} {t} onopen={p => onopen(p,selected)}/></aside>{/if}
+    {#if selected.length}<aside><div class="selection-head"><strong>{format.plural('photoCount', selected.length)}</strong><button aria-label={t('closePhotoList')} onclick={() => selected=[]}>✕</button></div><PhotoTimeline photos={selected} {locale} {t} actionsFor={p => actionsFor(p, () => onopen(p,selected), false)} onopen={p => onopen(p,selected)}/></aside>{/if}
   </div>
 </section>
 

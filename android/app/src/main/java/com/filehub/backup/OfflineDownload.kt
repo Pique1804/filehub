@@ -122,7 +122,7 @@ class OfflineDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineW
             }
         }
         try {
-            setForeground(notification(0, -1))
+            var promoted = trySetFileHubForeground(notification(0, -1))
             destination.parentFile?.mkdirs()
             val response = try {
                 call.execute()
@@ -146,7 +146,7 @@ class OfflineDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineW
                                 if (!OfflineDownload.isCurrent(ctx, account)) throw IOException("Account changed")
                                 lastUpdate = now
                                 setProgress(workDataOf(OfflineDownload.Received to received, OfflineDownload.Total to total))
-                                setForeground(notification(received, total))
+                                if (promoted) promoted = trySetFileHubForeground(notification(received, total))
                             }
                         }
                     }

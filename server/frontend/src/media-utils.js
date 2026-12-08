@@ -35,12 +35,16 @@ export function photoGridLayout(width, size, desktop) {
 export function timelineRows(photos, columns, locale = 'ru', groupByDate = true) {
   const dayFormatter = new Intl.DateTimeFormat(locale, {year:'numeric', month:'long', day:'numeric'});
   const rows = []; let day = '', row;
+  const sections = new Map();
   for (const photo of photos) {
     const timestamp = new Date(photo.modTime * 1000);
     const dayKey = [timestamp.getFullYear(), timestamp.getMonth(), timestamp.getDate()].join('-');
     if (groupByDate && dayKey !== day) {
       day = dayKey;
-      rows.push({type:'date', key:'date:' + dayKey, date:dayFormatter.format(timestamp)});
+      const occurrence = sections.get(dayKey) ?? 0;
+      sections.set(dayKey, occurrence + 1);
+      const key = 'date:' + dayKey + (occurrence ? ':' + occurrence : '');
+      rows.push({type:'date', key, date:dayFormatter.format(timestamp)});
       row = null;
     }
     if (!row || row.photos.length >= columns) { row = {type:'photos', key:photoKey(photo), photos:[]}; rows.push(row); }

@@ -101,8 +101,9 @@
   }
 
   async function save() {
-    const quotaBytes = restricted && personal ? (quotaGiB ?? 0) * bytesPerGiB : 0;
-    if (!Number.isSafeInteger(quotaBytes) || quotaBytes < 0) {
+    const requestedGiB = restricted && personal ? quotaGiB ?? 0 : 0;
+    const quotaBytes = Math.round(requestedGiB * bytesPerGiB);
+    if (!Number.isSafeInteger(quotaBytes) || requestedGiB < 0 || (requestedGiB > 0 && quotaBytes === 0)) {
       error = t('profileQuotaInvalid');
       return;
     }

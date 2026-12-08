@@ -228,6 +228,8 @@ fun PhotosScreen() {
     var pickAlbumFor by remember { mutableStateOf<List<Photo>?>(null) } // photos to add to a chosen album
     var favFilter by rememberSaveable { mutableStateOf(false) }
     var viewerPhotos by remember { mutableStateOf<List<Photo>>(emptyList()) }
+    var viewerWindow by remember { mutableStateOf<PhotoCache.ViewerWindow?>(null) }
+    var viewerRequest by remember { mutableIntStateOf(0) }
     var infoPhoto by remember { mutableStateOf<Photo?>(null) }
     var cropPhoto by remember { mutableStateOf<Photo?>(null) }
     var storiesIndex by remember { mutableStateOf(-1) } // Instagram-style memories viewer
@@ -363,11 +365,27 @@ fun PhotosScreen() {
 
     // batch actions
     suspend fun selectedPhotos(ids:Set<String>) = if(searchResults!=null)photos.filter {pid(it) in ids} else model.selected(ids)
-    fun openPhoto(p:Photo) {scope.launch {
-        val items=model.all()
-        val index=items.indexOfFirst {pid(it)==pid(p)}
-        if(index>=0){viewerPhotos=items;viewerIndex=index}
-    }}
+    fun closeViewer() {
+        viewerRequest++
+        viewerWindow = null
+        viewerPhotos = emptyList()
+        viewerIndex = -1
+    }
+    fun openViewer(items: List<Photo>, index: Int) {
+        closeViewer()
+        viewerPhotos = items
+        viewerIndex = index
+    }
+    fun openPhoto(photo: Photo) {
+        val request = ++viewerRequest
+        scope.launch {
+            val window = model.viewerWindow(photo)
+            if (request != viewerRequest) return@launch
+            viewerWindow = window
+            viewerPhotos = window?.items ?: listOf(photo)
+            viewerIndex = window?.index ?: 0
+        }
+    }
     LaunchedEffect(grouped) {
         pendingAnchor?.let {key->
             val section=grouped.sections.indexOfFirst {it.key<=key}.coerceAtLeast(0)
@@ -613,7 +631,7 @@ fun PhotosScreen() {
                             }
                             if (searchIntent != null) {
                                 itemsIndexed(photos, key = { _, p -> pid(p) }, contentType = { _, _ -> "photo" }) { i, p ->
-                                    galleryCell(p, thumbW) { viewerPhotos = photos; viewerIndex = i }
+                                    galleryCell(p, thumbW) { openViewer(photos, i) }
                                 }
                                 if (searchCursor.isNotEmpty()) {
                                     item(span = { GridItemSpan(maxLineSpan) }, key = "search_more") {
@@ -636,7 +654,7 @@ fun PhotosScreen() {
                                         fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Fh.Text)
                                 }
                                 itemsIndexed(photos.take(ocrHitCount), key = { _, p -> pid(p) }, contentType = { _, _ -> "photo" }) { i, p ->
-                                    galleryCell(p, thumbW) { viewerPhotos = photos; viewerIndex = i }
+                                    galleryCell(p, thumbW) { openViewer(photos, i) }
                                 }
                             }
                             if (searchIntent == null && photos.size > ocrHitCount) {
@@ -645,7 +663,7 @@ fun PhotosScreen() {
                                         fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Fh.Text)
                                 }
                                 itemsIndexed(photos.drop(ocrHitCount), key = { _, p -> pid(p) }, contentType = { _, _ -> "photo" }) { i, p ->
-                                    galleryCell(p, thumbW) { viewerPhotos = photos; viewerIndex = ocrHitCount + i }
+                                    galleryCell(p, thumbW) { openViewer(photos, ocrHitCount + i) }
                                 }
                             }
                         } else {
@@ -754,13 +772,22 @@ fun PhotosScreen() {
         local.refresh(force = true)
     })
 
-    if (showMap) MapScreen(onOpenPhotos = { list, idx -> viewerPhotos = list; viewerIndex = idx }, onClose = { showMap = false })
+    if (showMap) MapScreen(onOpenPhotos = ::openViewer, onClose = { showMap = false })
 
     if (viewerIndex >= 0) {
         val vp = if (viewerPhotos.isNotEmpty()) viewerPhotos else photos
-        PhotoViewer(vp, viewerIndex, isFav = { pid(it) in favSet }, onToggleFav = { toggleFav(it) }, onInfo = { infoPhoto = it },
-            canTrash = ::canModify, onTrash = { photo -> viewerIndex = -1; viewerPhotos = emptyList(); pendingDelete = listOf(photo) },
-            onRotate = { rotatePhoto(it) }, onCrop = { cropPhoto = it; viewerIndex = -1; viewerPhotos=emptyList() }) { viewerIndex = -1; viewerPhotos=emptyList() }
+        key(viewerWindow?.items?.getOrNull(viewerWindow?.index ?: -1)?.let(::pid)) {
+            PhotoViewer(vp, viewerIndex, isFav = { pid(it) in favSet }, onToggleFav = { toggleFav(it) }, onInfo = { infoPhoto = it },
+                canTrash = ::canModify, onTrash = { photo -> closeViewer(); pendingDelete = listOf(photo) },
+                onRotate = { rotatePhoto(it) }, onCrop = { cropPhoto = it; closeViewer() },
+                onSettled = { index, photo ->
+                    viewerWindow?.let { window ->
+                        if ((window.moreBefore && index < 8) || (window.moreAfter && index >= window.items.size - 8)) {
+                            openPhoto(photo)
+                        }
+                    }
+                }, onClose = ::closeViewer)
+        }
     }
     infoPhoto?.let { p -> InfoDialog(p.source,p.path,onChanged={viewerIndex=-1;reload()}) {infoPhoto=null} }
     cropPhoto?.let { p ->
@@ -768,11 +795,11 @@ fun PhotosScreen() {
     }
 
     if (storiesIndex >= 0 && memories.isNotEmpty())
-        StoriesViewer(memories, storiesIndex, onOpenFull = { p -> storiesIndex = -1; viewerPhotos = memories; viewerIndex = memories.indexOf(p) }) { storiesIndex = -1 }
+        StoriesViewer(memories, storiesIndex, onOpenFull = { p -> storiesIndex = -1; openViewer(memories, memories.indexOf(p)) }) { storiesIndex = -1 }
 
 
     if (showAlbums) AlbumsScreen(
-        onOpenPhotos = { list, idx -> viewerPhotos = list; viewerIndex = idx },
+        onOpenPhotos = ::openViewer,
         onClose = { showAlbums = false })
     pickAlbumFor?.let { items -> AlbumPicker(items) { pickAlbumFor = null } }
 }
@@ -995,7 +1022,8 @@ private fun PhotoCell(
     // animation holders per visible cell and cost frames on a big grid.
     val pad = if (selected) 8.dp else 0.dp
     val radius = if (selected) 12.dp else 0.dp
-    val key = Prefs(ctx).accountScope() + "|" + pid(p)+"|"+p.revision
+    val account = remember(ctx) { Prefs(ctx).accountScope() }
+    val key = account + "|" + pid(p)+"|"+p.revision
     // Built once per (key,thumbW) — stable across scroll/selection recompositions.
     val request = remember(key, thumbW) {
         ImageRequest.Builder(ctx).data(Api.photoThumbUrl(p, thumbW)).size(thumbW)
@@ -1240,12 +1268,15 @@ private fun StatRow(label: String, value: Int) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PhotoViewer(photos: List<Photo>, start: Int, isFav: (Photo) -> Boolean, onToggleFav: (Photo) -> Unit, onInfo: (Photo) -> Unit, onRotate: (Photo) -> Unit, onCrop: (Photo) -> Unit, canTrash: (Photo) -> Boolean, onTrash: (Photo) -> Unit, onClose: () -> Unit) {
+private fun PhotoViewer(photos: List<Photo>, start: Int, isFav: (Photo) -> Boolean, onToggleFav: (Photo) -> Unit, onInfo: (Photo) -> Unit, onRotate: (Photo) -> Unit, onCrop: (Photo) -> Unit, canTrash: (Photo) -> Boolean, onTrash: (Photo) -> Unit, onSettled: (Int, Photo) -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var chrome by remember { mutableStateOf(true) } // top bar; tap the photo to toggle
     var bgAlpha by remember { mutableStateOf(1f) }   // dims toward 0 as you drag to dismiss
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val pager = rememberPagerState(initialPage = start.coerceIn(0, (photos.size - 1).coerceAtLeast(0))) { photos.size }
+        LaunchedEffect(pager.settledPage, photos) {
+            photos.getOrNull(pager.settledPage)?.let { onSettled(pager.settledPage, it) }
+        }
         DisposableEffect(pager.currentPage,photos) {
             val requests=listOf(pager.currentPage-1,pager.currentPage+1,pager.currentPage+2).mapNotNull {idx->
                 photos.getOrNull(idx)?.let {p->ctx.imageLoader.enqueue(ImageRequest.Builder(ctx).data(Api.photoThumbUrl(p,1280)).build())}

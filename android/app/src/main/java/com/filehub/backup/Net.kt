@@ -19,7 +19,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /** Every authentication attempt owns one immutable recipient and cookie jar. */
@@ -39,15 +38,25 @@ object Net {
     private fun sameOrigin(a: HttpUrl, b: HttpUrl) = a.scheme == b.scheme && a.host == b.host && a.port == b.port
 
     private class Session(val account: Account, val epoch: Long) {
-        val cookies = CopyOnWriteArrayList<Cookie>()
+        private val cookieLock = Any()
+        private val cookies = mutableMapOf<Triple<String, String, String>, Cookie>()
         val jar = object : CookieJar {
             override fun saveFromResponse(url: HttpUrl, values: List<Cookie>) {
-                if (sameOrigin(url, account.base.toHttpUrlOrNull()!!) && values.isNotEmpty()) {
-                    cookies.clear(); cookies.addAll(values)
+                if (!sameOrigin(url, account.base.toHttpUrlOrNull()!!)) return
+                synchronized(cookieLock) {
+                    val now = System.currentTimeMillis()
+                    cookies.values.removeAll { it.expiresAt <= now }
+                    for (cookie in values) {
+                        val key = Triple(cookie.name, cookie.domain, cookie.path)
+                        if (cookie.expiresAt <= now) cookies.remove(key) else cookies[key] = cookie
+                    }
                 }
             }
             override fun loadForRequest(url: HttpUrl) =
-                if (sameOrigin(url, account.base.toHttpUrlOrNull()!!)) cookies.filter { it.matches(url) } else emptyList()
+                if (sameOrigin(url, account.base.toHttpUrlOrNull()!!)) synchronized(cookieLock) {
+                    val now = System.currentTimeMillis()
+                    cookies.values.filter { it.expiresAt > now && it.matches(url) }.sortedByDescending { it.path.length }
+                } else emptyList()
         }
         // Password-bearing requests must never redirect to another recipient.
         val loginClient = OkHttpClient.Builder().cookieJar(jar)
@@ -69,17 +78,22 @@ object Net {
         // One login serves simultaneous thumbnail/API 401s. A response rejected
         // before another thread renewed the cookie can reuse that newer cookie.
         private val authenticationLock = Any()
+        private fun sessionCookie(): Cookie? = jar.loadForRequest((account.base + "/api/auth").toHttpUrlOrNull()!!)
+            .firstOrNull { it.name == "fh_session" }
+
+        fun hasSession(): Boolean = sessionCookie() != null
+        fun clearCookies() = synchronized(cookieLock) { cookies.clear() }
+
         fun authenticate(rejectedCookie: String? = null): Boolean = synchronized(authenticationLock) {
-            val currentCookies = jar.loadForRequest(account.base.toHttpUrlOrNull()!!)
-                .filter { it.expiresAt > System.currentTimeMillis() }
-            val header = currentCookies.joinToString("; ") { "${it.name}=${it.value}" }
-            if (currentCookies.isNotEmpty() && (rejectedCookie == null || rejectedCookie != header)) return@synchronized true
+            val current = sessionCookie()
+            val rejected = rejectedCookie?.split(';')?.firstOrNull { it.trimStart().startsWith("fh_session=") }?.trim()
+            if (current != null && rejected != "fh_session=${current.value}") return@synchronized true
             authenticateRequest()
         }
         private fun authenticateRequest(): Boolean = try {
             val body = "username=${enc(account.user)}&password=${enc(account.pass)}".toRequestBody(formType)
             loginClient.newCall(Request.Builder().url(account.base + "/api/login").post(body).build())
-                .execute().use { it.isSuccessful }
+                .execute().use { it.isSuccessful && hasSession() }
         } catch (_: Exception) { false }
     }
 
@@ -125,7 +139,8 @@ object Net {
 
     internal fun supportsBackgroundBackup(server: String): Boolean {
         val endpoint = normalizedServer(server)?.toHttpUrlOrNull() ?: return false
-        return endpoint.isHttps || isPrivateLanHost(endpoint.host)
+        val address = ipv4Parts(endpoint.host)
+        return endpoint.isHttps || (isPrivateIPv4(address) && address.first() != 127)
     }
 
     internal fun isTrustedBackupConnection(ctx: Context, server: String): Boolean {
@@ -216,11 +231,11 @@ object Net {
     }
     fun base(): String = requestSession()?.account?.base ?: error("Войдите в Filehub")
     fun url(path: String): String = base() + path
-    fun loggedIn(): Boolean = active?.cookies?.isNotEmpty() == true
+    fun loggedIn(): Boolean = active?.hasSession() == true
 
     fun revokeSession(): Boolean {
         val session = active ?: return true
-        if (session.cookies.none { it.name == "fh_session" }) return true
+        if (!session.hasSession()) return true
         return try {
             val request = Request.Builder().url(session.account.base + "/api/logout")
                 .post("".toRequestBody()).build()
@@ -233,7 +248,7 @@ object Net {
     fun clear() {
         synchronized(lock) {
             generation++; signedOut = true
-            active?.client?.dispatcher?.cancelAll(); active?.cookies?.clear()
+            active?.client?.dispatcher?.cancelAll(); active?.clearCookies()
             active = null; loader = null
         }
         onSessionChanged?.invoke()

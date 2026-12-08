@@ -79,6 +79,11 @@ func registerTUS(mux *http.ServeMux, stagingDir string) error {
 		}
 		md["fh_owner"] = account.username
 		md["fh_scope_version"] = account.version
+		info := hook.Upload
+		info.MetaData = md
+		if encoded, err := json.Marshal(info); err != nil || len(encoded) > maxTUSInfoBytes-(8<<10) {
+			return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_METADATA_SIZE", "upload metadata is too large", http.StatusBadRequest)
+		}
 		return tusd.HTTPResponse{}, tusd.FileInfoChanges{MetaData: md}, nil
 	}
 
@@ -86,6 +91,8 @@ func registerTUS(mux *http.ServeMux, stagingDir string) error {
 		BasePath:                  "/files/",
 		MaxSize:                   maxUploadBytes(),
 		StoreComposer:             composer,
+		DisableDownload:           true,
+		DisableConcatenation:      true,
 		PreFinishResponseCallback: onFinish,
 		PreUploadCreateCallback:   onCreate,
 	})
@@ -138,28 +145,28 @@ func authorizeTUS(staging string, next http.Handler) http.Handler {
 			http.Error(w, "read-only access", http.StatusForbidden)
 			return
 		}
-		id := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/files"), "/")
+		id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/files"), "/")
+		if r.Header.Get("X-HTTP-Method-Override") != "" {
+			http.Error(w, "unsupported upload request", http.StatusBadRequest)
+			return
+		}
 		usesExisting := r.Method == http.MethodHead || r.Method == http.MethodPatch || r.Method == http.MethodDelete
 		var info tusd.FileInfo
-		var infoErr error
 		if usesExisting {
-			info, infoErr = tusUploadInfo(staging, id)
-			if owner := info.MetaData["fh_owner"]; infoErr == nil && owner != "" && owner != account.username {
+			var err error
+			info, err = tusUploadInfo(staging, id)
+			if err != nil || info.MetaData["fh_owner"] != account.username || info.MetaData["fh_scope_version"] != account.version {
 				http.NotFound(w, r)
 				return
 			}
 		}
 		if account.folders != nil {
-			if r.Header.Get("Upload-Concat") != "" {
-				http.Error(w, "upload concatenation unavailable for this profile", http.StatusForbidden)
-				return
-			}
 			switch {
 			case r.Method == http.MethodOptions:
 			case r.Method == http.MethodPost && id == "":
 				// The creation hook validates destination and stamps the owner.
 			case usesExisting:
-				if infoErr != nil || !ownsTUSInfo(info, account) {
+				if !ownsTUSInfo(info, account) {
 					http.NotFound(w, r)
 					return
 				}
@@ -201,6 +208,8 @@ func ownsTUSInfo(upload tusd.FileInfo, account profileIdentity) bool {
 	return allowed
 }
 
+const maxTUSInfoBytes = 64 << 10
+
 func tusUploadInfo(staging, id string) (tusd.FileInfo, error) {
 	var upload tusd.FileInfo
 	if !uploadIDPattern.MatchString(id) {
@@ -211,7 +220,7 @@ func tusUploadInfo(staging, id string) (tusd.FileInfo, error) {
 	if err != nil {
 		return upload, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > 64<<10 {
+	if !info.Mode().IsRegular() || info.Size() > maxTUSInfoBytes {
 		return upload, os.ErrInvalid
 	}
 	data, err := os.ReadFile(path)

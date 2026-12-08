@@ -56,7 +56,7 @@ func handleFavToggle(w http.ResponseWriter, r *http.Request) {
 func handleFavList(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]string{}
 	if db != nil {
-		if rows, err := db.Query(`SELECT source,path FROM favorites ORDER BY ts DESC`); err == nil {
+		if rows, err := db.QueryContext(r.Context(), `SELECT source,path FROM favorites WHERE path NOT LIKE '.filehub-trash/%' ORDER BY ts DESC`); err == nil {
 			defer rows.Close()
 			for rows.Next() {
 				var s, p string

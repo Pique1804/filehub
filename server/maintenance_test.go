@@ -98,6 +98,76 @@ func TestTrashRemovesSearchRowsAndRollsBackOnIndexFailure(t *testing.T) {
 	}
 }
 
+func TestAlbumAndOCRReadsUseOneConnection(t *testing.T) {
+	maintenanceFixture(t)
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`INSERT INTO albums VALUES(1,'fixture',1);
+		INSERT INTO album_photos VALUES(1,'T','fixture.jpg',1)`); err != nil {
+		t.Fatal(err)
+	}
+	for path, handler := range map[string]http.HandlerFunc{
+		"/api/albums/list":        handleAlbumList,
+		"/api/albums/photos?id=1": handleAlbumPhotos,
+		"/api/content/status":     handleContentStatus,
+	} {
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || !json.Valid(w.Body.Bytes()) {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		if path == "/api/albums/list" && !strings.Contains(w.Body.String(), "fixture.jpg") {
+			t.Fatalf("album cover was lost: %s", w.Body)
+		}
+	}
+}
+
+func TestTrashPurgesAlbumFavoriteAndMediaJobReferences(t *testing.T) {
+	root := maintenanceFixture(t)
+	const photo = "fixture.jpg"
+	if err := os.WriteFile(filepath.Join(root, photo), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := queueMedia("T", photo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO favorites VALUES('T','fixture.jpg',1);
+		INSERT INTO albums VALUES(1,'fixture',1);
+		INSERT INTO album_photos VALUES(1,'T','fixture.jpg',1)`); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := deleteFileToTrashRecord("T", photo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if processMediaJobs() {
+		t.Fatal("trashed jobs should not run")
+	}
+	for path, handler := range map[string]http.HandlerFunc{
+		"/api/fav/list":    handleFavList,
+		"/api/albums/list": handleAlbumList,
+	} {
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if strings.Contains(w.Body.String(), trashName) {
+			t.Fatalf("%s returned a path in the trash: %s", path, w.Body)
+		}
+	}
+	dir, err := openInternalDir(root, trashName, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := purgeTrashItem(dir, "T", meta.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"favorites", "album_photos", "media_jobs"} {
+		var count int
+		if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("%s: %d records after purge, error=%v", table, count, err)
+		}
+	}
+}
+
 func TestAllPooledConnectionsWaitForWriter(t *testing.T) {
 	maintenanceFixture(t)
 	conns := []interface{ Close() error }{}

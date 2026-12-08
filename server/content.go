@@ -803,13 +803,13 @@ func ocrLibraryStats() map[string]int {
 	if db == nil {
 		return out
 	}
+	types := mediaTypeMap()
 	rows, e := db.Query(`SELECT f.name,f.path,f.source,f.size,f.mtime,coalesce(m.size,-1),coalesce(m.mtime,-1),coalesce(m.status,-1),coalesce(m.attempts,0) FROM files f LEFT JOIN content_meta m ON m.source=f.source AND m.path=f.path WHERE f.isdir=0 AND f.size>?`, ocrMinBytes)
 	if e != nil {
 		return out
 	}
 	defer rows.Close()
 	camera := atoiEnv("FILEHUB_OCR_CAMERA", 1) != 0
-	types := mediaTypeMap()
 	for rows.Next() {
 		var name, path, src string
 		var size, mt, ms, mmt int64

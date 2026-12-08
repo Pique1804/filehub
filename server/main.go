@@ -4,6 +4,7 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -683,6 +685,16 @@ func main() {
 		}
 	}()
 	go walCheckpointSweep(time.Hour)
+	if retentionDays := atoiEnv("FILEHUB_VERSION_RETENTION_DAYS", 0); retentionDays > 0 {
+		go func() {
+			for {
+				time.Sleep(24 * time.Hour)
+				if err := sweepPhotoVersions(time.Now().AddDate(0, 0, -retentionDays)); err != nil {
+					log.Printf("filehub: version retention: %v", err)
+				}
+			}
+		}()
+	}
 	sub, _ := fs.Sub(webFS, "web")
 	mux.Handle("/", webReferrerPolicy(embeddedWebAssets(sub)))
 
@@ -698,5 +710,21 @@ func main() {
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    1 << 20,
 	}
-	log.Fatal(server.ListenAndServe())
+	shutdown, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- server.ListenAndServe() }()
+	select {
+	case err := <-serveErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	case <-shutdown.Done():
+		stop()
+		drain, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := server.Shutdown(drain); err != nil {
+			log.Printf("filehub: HTTP shutdown: %v", err)
+		}
+	}
 }

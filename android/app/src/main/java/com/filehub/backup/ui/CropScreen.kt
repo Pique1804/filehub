@@ -124,7 +124,7 @@ fun CropScreen(source: String, path: String, onCropped: () -> Unit, onClose: () 
                     Box(Modifier.fillMaxSize().pointerInput(ir) {
                         var handle = -1
                         detectDragGestures(
-                            onDragStart = { p -> handle = hitHandle(cr, p, handleR) },
+                            onDragStart = { p -> handle = crop?.let { hitHandle(it, p, handleR) } ?: -1 },
                             onDragEnd = { handle = -1 }, onDragCancel = { handle = -1 }
                         ) { change, d -> if (handle >= 0) { change.consume(); crop = crop?.let { adjust(it, handle, d, ir, minSz) } } }
                     })

@@ -34,6 +34,7 @@ import com.filehub.backup.Net
 import com.filehub.backup.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -46,8 +47,14 @@ import java.io.IOException
 
 /** Holds an open PdfRenderer; renders pages one at a time (PdfRenderer is single-page). */
 private class PdfDoc(file: File) {
-    private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    private val renderer = PdfRenderer(pfd)
+    private val renderer = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).let { fd ->
+        try {
+            PdfRenderer(fd)
+        } catch (failure: Exception) {
+            fd.close()
+            throw failure
+        }
+    }
     val pageCount: Int = renderer.pageCount
     private val mutex = Mutex()
 
@@ -66,10 +73,7 @@ private class PdfDoc(file: File) {
         }
     }
 
-    fun close() {
-        try { renderer.close() } catch (_: Exception) {}
-        try { pfd.close() } catch (_: Exception) {}
-    }
+    suspend fun close() = mutex.withLock { withContext(Dispatchers.IO) { renderer.close() } }
 }
 
 private class PreviewHttpException(val status: Int) : IOException()
@@ -86,20 +90,37 @@ fun DocViewer(source: String, path: String, name: String, onDownload: () -> Unit
 
     DisposableEffect(source, path) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var displayed: PdfDoc? = null
         scope.launch {
+            var file: File? = null
+            var opened: PdfDoc? = null
             try {
-                val file = File(ctx.cacheDir, "preview_${(source + "|" + path).hashCode()}.pdf")
+                val temporary = File.createTempFile("preview_", ".pdf", ctx.cacheDir)
+                file = temporary
                 Net.client.newCall(Request.Builder().url(Api.previewUrl(source, path)).build()).execute().use { resp ->
                     if (!resp.isSuccessful) throw PreviewHttpException(resp.code)
-                    file.outputStream().use { out -> resp.body!!.byteStream().use { it.copyTo(out) } }
+                    temporary.outputStream().use { out -> resp.body!!.byteStream().use { it.copyTo(out) } }
                 }
-                val d = PdfDoc(file)
-                withContext(Dispatchers.Main) { doc = d; loading = false }
+                val document = PdfDoc(temporary)
+                opened = document
+                withContext(Dispatchers.Main) {
+                    displayed = document
+                    opened = null
+                    doc = document
+                    loading = false
+                }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { error = e; loading = false }
+            } finally {
+                withContext(NonCancellable) {
+                    try { opened?.close() } finally { file?.delete() }
+                }
             }
         }
-        onDispose { scope.cancel(); doc?.close() }
+        onDispose {
+            scope.cancel()
+            displayed?.let { document -> CoroutineScope(Dispatchers.IO).launch { document.close() } }
+        }
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {

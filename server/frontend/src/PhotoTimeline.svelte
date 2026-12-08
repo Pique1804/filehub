@@ -105,13 +105,13 @@
           <div class="grid" class:compact={desktop && size === 'compact'}
             style:gap={gap + 'px'} style:grid-template-columns={'repeat(' + columns + ',minmax(0,1fr))'}>
             {#each row.photos as p (photoKey(p))}
-              {@const checked = selected.has(photoKey(p))}
+              {@const checked = selected?.has(photoKey(p)) ?? false}
               {@const expanded = menu && photoKey(menu.photo) === photoKey(p)}
               <div class="photo-card">
                 <button type="button" class="photo" aria-pressed={selectionMode ? checked : undefined}
                   aria-label={t(selectionMode ? 'fileSelectNamed' : 'openNamed', {name:p.name})} title={p.name}
-                  onclick={(event) => selectionMode || event.ctrlKey || event.metaKey ? onselect(p) : onopen(p)}
-                  oncontextmenu={(event) => showMenu(event,p)}>
+                  onclick={(event) => onselect && (selectionMode || event.ctrlKey || event.metaKey) ? onselect(p) : onopen(p)}
+                  oncontextmenu={actionsFor ? (event) => showMenu(event,p) : undefined}>
                   <span class="image">
                     <img use:loadThumbnail={{url:thumbUrl(p), video:p.isVideo}} alt="" decoding="async"/>
                     {#if p.isVideo}<span class="video" aria-label={t('video')}>▶</span>{/if}
@@ -121,9 +121,9 @@
                   </span>
                   <span class="name">{p.name}</span>
                 </button>
-                <button type="button" class="photo-more" aria-label={t('searchFileActions', {name:p.name})}
+                {#if actionsFor}<button type="button" class="photo-more" aria-label={t('searchFileActions', {name:p.name})}
                   aria-expanded={Boolean(expanded)} aria-controls={expanded ? menuId : undefined}
-                  onclick={(event) => showMenu(event,p)}><Icon name="more" size={20}/></button>
+                  onclick={(event) => showMenu(event,p)}><Icon name="more" size={20}/></button>{/if}
               </div>
             {/each}
           </div>
@@ -135,7 +135,7 @@
   </div>
 </div>
 
-{#if menu}
+{#if menu && actionsFor}
   <div class="photo-menu" id={menuId} role="group" aria-label={t('searchFileActions', {name:menu.photo.name})}
     bind:this={menuElement} style:top="{menu.top}px" style:left="{menu.left}px" style:width="{menu.width}px">
     {#each actionsFor(menu.photo) as action (action.label)}

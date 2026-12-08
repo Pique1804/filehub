@@ -31,6 +31,7 @@ const (
 	maxSmallFormBytes  = 64 << 10
 	maxLoginFailures   = 5
 	maxAccountFailures = 20
+	maxLoginKeys       = 65536
 	loginWindow        = 15 * time.Minute
 )
 
@@ -45,6 +46,7 @@ type loginAttempt struct {
 var (
 	loginAttemptsMu sync.Mutex
 	loginAttempts   = map[string]loginAttempt{}
+	nextLoginSweep  time.Time
 )
 
 func initAuth() {
@@ -256,9 +258,17 @@ func loginAllowed(key string) bool {
 	now := time.Now()
 	loginAttemptsMu.Lock()
 	defer loginAttemptsMu.Unlock()
+	if !now.Before(nextLoginSweep) {
+		for key, attempt := range loginAttempts {
+			if !now.Before(attempt.BlockedUntil) && now.Sub(attempt.First) >= loginWindow {
+				delete(loginAttempts, key)
+			}
+		}
+		nextLoginSweep = now.Add(time.Minute)
+	}
 	a, ok := loginAttempts[key]
 	if !ok {
-		return true
+		return len(loginAttempts) < maxLoginKeys
 	}
 	if !a.BlockedUntil.IsZero() {
 		if now.Before(a.BlockedUntil) {
@@ -283,6 +293,9 @@ func recordLoginFailureLimit(key string, limit int) {
 	loginAttemptsMu.Lock()
 	defer loginAttemptsMu.Unlock()
 	a, ok := loginAttempts[key]
+	if !ok && len(loginAttempts) >= maxLoginKeys {
+		return
+	}
 	if ok && now.Before(a.BlockedUntil) {
 		return // Concurrent failures cannot extend an already active block.
 	}
@@ -431,15 +444,33 @@ func handleSelfPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur, nw := r.PostFormValue("current"), r.PostFormValue("new")
+	sourceKey := "self-password:source:" + loginKey(r)
+	accountKey := accountLoginKey("self-password", username)
+	if retry := passwordRetryAfter(sourceKey, accountKey); retry != "" {
+		w.Header().Set("Retry-After", retry)
+		http.Error(w, "too many attempts, try again later", http.StatusTooManyRequests)
+		return
+	}
+	select {
+	case passwordCheckSlots <- struct{}{}:
+		defer func() { <-passwordCheckSlots }()
+	default:
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "password checks temporarily busy", http.StatusTooManyRequests)
+		return
+	}
 	var pwhash, version string
 	if db.QueryRow(`SELECT pwhash,session_version FROM users WHERE username=?`, username).Scan(&pwhash, &version) != nil {
 		http.Error(w, "нет такого пользователя", http.StatusNotFound)
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(pwhash), []byte(cur)) != nil {
+		recordPasswordFailure(sourceKey, accountKey)
 		http.Error(w, "неверный текущий пароль", http.StatusForbidden)
 		return
 	}
+	clearLoginFailures(sourceKey)
+	clearLoginFailures(accountKey)
 	if len(nw) < minPasswordLength {
 		http.Error(w, fmt.Sprintf("новый пароль минимум %d символов", minPasswordLength), http.StatusBadRequest)
 		return

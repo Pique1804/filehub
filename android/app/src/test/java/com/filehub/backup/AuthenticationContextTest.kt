@@ -34,7 +34,7 @@ class AuthenticationContextTest {
 
     @Test fun backgroundBackupAllowsLanAddressesAndHttpsOnly() {
         assertTrue(Net.supportsBackgroundBackup("192.168.17.49:8080"))
-        assertTrue(Net.supportsBackgroundBackup("http://files.local:8080"))
+        assertFalse(Net.supportsBackgroundBackup("http://files.local:8080"))
         assertFalse(Net.supportsBackgroundBackup("http://filehub.example.net"))
         assertFalse(Net.supportsBackgroundBackup(""))
         assertTrue(Net.supportsBackgroundBackup("https://filehub.example.net"))
@@ -128,6 +128,23 @@ class AuthenticationContextTest {
             assertNull(a.takeRequest(5,TimeUnit.SECONDS)!!.getHeader("Cookie"))
             assertEquals(1,b.requestCount)
         } finally {a.shutdown();b.shutdown()}
+    }
+
+    @Test fun proxyCookiesDoNotReplaceOrReviveTheSession() {
+        MockWebServer().use { server ->
+            server.start()
+            val base = server.url("/").toString()
+            val url = server.url("/api/auth")
+            server.enqueue(MockResponse().setHeader("Set-Cookie", "fh_session=filehub; Path=/"))
+            assertTrue(Api.login(base, "owner", "synthetic-pass", replaceAccount = true))
+            server.enqueue(MockResponse().setHeader("Set-Cookie", "proxy=route; Path=/"))
+            Net.client.newCall(Request.Builder().url(url).build()).execute().close()
+            assertEquals(mapOf("fh_session" to "filehub", "proxy" to "route"),
+                Net.client.cookieJar.loadForRequest(url).associate { it.name to it.value })
+            server.enqueue(MockResponse().setHeader("Set-Cookie", "fh_session=; Path=/; Max-Age=0"))
+            Net.client.newCall(Request.Builder().url(url).build()).execute().close()
+            assertEquals(listOf("proxy"), Net.client.cookieJar.loadForRequest(url).map { it.name })
+        }
     }
 
     @Test fun unavailableServerKeepsItsOwnContextForOfflineUse() {

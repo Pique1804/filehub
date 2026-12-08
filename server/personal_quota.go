@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	tusd "github.com/tus/tusd/v2/pkg/handler"
 )
@@ -37,7 +38,9 @@ type quotaReservation struct {
 }
 
 // Short-lived, non-resumable writes hold capacity until they publish or abort.
-// All accesses use fileMutationMu, together with TUS admission and publication.
+// Admission and publication still use fileMutationMu. The display endpoint
+// reads a snapshot of the counters without blocking other filesystem writes.
+var quotaReservationsMu sync.Mutex
 var activeQuotaReservations = make(map[folderGrant]int64)
 
 // Reservations belong to the storage folder. Rotating credentials must not
@@ -50,6 +53,8 @@ func (reservation *quotaReservation) releaseLocked() {
 	if reservation == nil || reservation.bytes == 0 {
 		return
 	}
+	quotaReservationsMu.Lock()
+	defer quotaReservationsMu.Unlock()
 	remaining := activeQuotaReservations[reservation.key] - reservation.bytes
 	if remaining == 0 {
 		delete(activeQuotaReservations, reservation.key)
@@ -86,7 +91,9 @@ func reservePersonalWrite(ctx context.Context, account profileIdentity, length, 
 		return nil, &ceiling, nil
 	}
 	key := quotaKey(account)
+	quotaReservationsMu.Lock()
 	activeQuotaReservations[key] = addQuotaBytes(activeQuotaReservations[key], bytes)
+	quotaReservationsMu.Unlock()
 	return &quotaReservation{key, bytes}, &ceiling, nil
 }
 
@@ -226,7 +233,9 @@ func measurePersonalQuota(ctx context.Context, account profileIdentity, excludeI
 	if err != nil {
 		return nil, errQuotaUnavailable
 	}
+	quotaReservationsMu.Lock()
 	reserved = addQuotaBytes(reserved, activeQuotaReservations[quotaKey(account)])
+	quotaReservationsMu.Unlock()
 	return &personalQuotaUsage{Limit: limit, Used: used, Reserved: reserved, Available: max(0, limit-addQuotaBytes(used, reserved))}, nil
 }
 
@@ -274,8 +283,6 @@ func tusQuotaError(err error) error {
 
 func handlePersonalQuota(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	fileMutationMu.Lock()
-	defer fileMutationMu.Unlock()
 	account, err := quotaAccount(r.Context())
 	if writeQuotaError(w, err) {
 		return
