@@ -12,6 +12,13 @@ import (
 	"path/filepath"
 )
 
+// A fast cache key for offline folders. Downloads still verify their bytes
+// using SHA-256. Do not expose the underlying inode/device numbers.
+func offlineRevision(info os.FileInfo) string {
+	digest := sha256.Sum256([]byte(photoFileStamp(info)))
+	return hex.EncodeToString(digest[:16])
+}
+
 func handleInfo(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	full, _, ok := resolveItem(q.Get("source"), q.Get("path"))
@@ -37,6 +44,9 @@ func handleInfo(w http.ResponseWriter, r *http.Request) {
 		"mime":    mt,
 		"source":  q.Get("source"),
 		"path":    q.Get("path"),
+	}
+	if st.Mode().IsRegular() {
+		out["revision"] = offlineRevision(st)
 	}
 	if st.Mode().IsRegular() && db != nil {
 		key := ownerPath{q.Get("source"), q.Get("path")}
@@ -76,13 +86,22 @@ func handleInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// SHA-256 is opt-in (streamed) so opening info on a huge file stays instant.
-	if q.Get("hash") == "1" && !st.IsDir() {
-		if f, err := os.Open(full); err == nil {
-			h := sha256.New()
-			io.Copy(h, f)
-			f.Close()
-			out["sha256"] = hex.EncodeToString(h.Sum(nil))
+	if q.Get("hash") == "1" && st.Mode().IsRegular() {
+		f, err := os.Open(full)
+		if err != nil {
+			http.Error(w, "file unavailable", http.StatusNotFound)
+			return
 		}
+		defer f.Close()
+		h := sha256.New()
+		n, readErr := io.Copy(h, f)
+		after, statErr := os.Stat(full)
+		if readErr != nil || statErr != nil || n != st.Size() || !os.SameFile(st, after) ||
+			photoFileStamp(st) != photoFileStamp(after) {
+			http.Error(w, "file changed or could not be read", http.StatusConflict)
+			return
+		}
+		out["sha256"] = hex.EncodeToString(h.Sum(nil))
 	}
 	writeJSON(w, out)
 }

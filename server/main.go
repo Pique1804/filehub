@@ -38,11 +38,12 @@ func diskUsage(path string) (total, free int64) {
 var webFS embed.FS
 
 type Entry struct {
-	Name    string `json:"name"`
-	IsDir   bool   `json:"isDir"`
-	Size    int64  `json:"size"`
-	ModTime int64  `json:"modTime"`
-	Owner   string `json:"owner,omitempty"`
+	Name     string `json:"name"`
+	IsDir    bool   `json:"isDir"`
+	Size     int64  `json:"size"`
+	ModTime  int64  `json:"modTime"`
+	Owner    string `json:"owner,omitempty"`
+	Revision string `json:"revision,omitempty"`
 }
 
 type Source struct {
@@ -167,6 +168,7 @@ func handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	entries := make([]Entry, 0, len(des))
 	var ownerKeys []ownerPath
+	withRevision := q.Get("revisions") == "1"
 	for _, de := range des {
 		if !access.visibleEntry(source, joinRel(rel, de.Name())) {
 			continue
@@ -180,6 +182,9 @@ func handleList(w http.ResponseWriter, r *http.Request) {
 		}
 		entries = append(entries, Entry{Name: de.Name(), IsDir: de.IsDir(), Size: info.Size(), ModTime: info.ModTime().Unix()})
 		if info.Mode().IsRegular() {
+			if withRevision {
+				entries[len(entries)-1].Revision = offlineRevision(info)
+			}
 			ownerKeys = append(ownerKeys, ownerPath{source, joinRel(rel, de.Name())})
 		}
 	}
@@ -593,6 +598,9 @@ func main() {
 		mux.HandleFunc("/api/recents", requireBrowse(handleRecents))
 		if err := initAlbums(); err != nil {
 			log.Printf("filehub: albums init: %v", err)
+		}
+		if err := registerPersonalLibrary(mux); err != nil {
+			log.Fatalf("filehub: personal library: %v", err)
 		}
 		mux.HandleFunc("/api/photo/rotate", requireWriteMutation(handleRotate))
 		mux.HandleFunc("/api/albums/list", requireBrowse(handleAlbumList))
