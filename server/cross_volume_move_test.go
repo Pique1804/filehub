@@ -37,6 +37,9 @@ func TestMoveRejectsTreeChangesBeforePublication(t *testing.T) {
 					write(filepath.Join(src, "late"), "new")
 				case "edited":
 					write(file, "modified")
+					if err := os.Chtimes(file, time.Time{}, plan[1].source.ModTime()); err != nil {
+						t.Fatal(err)
+					}
 				case "replaced":
 					replacement := filepath.Join(root, "replacement")
 					write(replacement, "original")

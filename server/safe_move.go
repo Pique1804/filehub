@@ -14,6 +14,10 @@ import (
 // filesEqual only considers regular files. A destination symlink must never
 // be followed while resolving an upload collision.
 func filesEqual(a, b string) (bool, error) {
+	return compareFiles(a, b, make([]byte, 128<<10), make([]byte, 128<<10))
+}
+
+func compareFiles(a, b string, ab, bb []byte) (bool, error) {
 	as, err := os.Lstat(a)
 	if err != nil {
 		return false, err
@@ -35,7 +39,6 @@ func filesEqual(a, b string) (bool, error) {
 		return false, err
 	}
 	defer bf.Close()
-	ab, bb := make([]byte, 128<<10), make([]byte, 128<<10)
 	for {
 		an, ae := af.Read(ab)
 		bn, be := bf.Read(bb)
@@ -115,7 +118,26 @@ func (plan movePlan) verify(src, staged string) error {
 		}
 		entry.copy = info
 	}
-	return plan.check(src, staged)
+	return plan.verifyContents(src, staged)
+}
+
+// Different bytes can have identical metadata, including on filesystems
+// where two writes land in the same clock tick. Check before publication
+// and again after detaching the source, reusing buffers across a whole tree.
+func (plan movePlan) verifyContents(src, dst string) error {
+	if err := plan.check(src, dst); err != nil {
+		return err
+	}
+	a, b := make([]byte, 128<<10), make([]byte, 128<<10)
+	for _, entry := range plan {
+		if !entry.source.IsDir() {
+			equal, err := compareFiles(filepath.Join(src, entry.rel), filepath.Join(dst, entry.rel), a, b)
+			if err != nil || !equal {
+				return errors.Join(errMoveChanged, err)
+			}
+		}
+	}
+	return plan.check(src, dst)
 }
 
 // Walk the source again to detect new names even on coarse timestamp filesystems.
@@ -158,20 +180,7 @@ func (plan movePlan) removeCopied(src, dst string) error {
 		return err
 	}
 	restore := func(cause error) error { return restoreMoveSource(old, src, cause) }
-	if err := plan.check(old, dst); err != nil {
-		return restore(err)
-	}
-	// A writer can preserve mtime and length. Compare actual content after
-	// detaching the source, before removing even the first file.
-	for _, entry := range plan {
-		if !entry.source.IsDir() {
-			equal, err := filesEqual(filepath.Join(old, entry.rel), filepath.Join(dst, entry.rel))
-			if err != nil || !equal {
-				return restore(errors.Join(errMoveChanged, err))
-			}
-		}
-	}
-	if err := plan.check(old, dst); err != nil {
+	if err := plan.verifyContents(old, dst); err != nil {
 		return restore(err)
 	}
 	for i := len(plan) - 1; i >= 0; i-- {
