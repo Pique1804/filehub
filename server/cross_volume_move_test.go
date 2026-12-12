@@ -10,6 +10,135 @@ import (
 	"time"
 )
 
+func TestMoveRejectsTreeChangesBeforePublication(t *testing.T) {
+	for _, change := range []string{"added", "edited", "replaced", "appended"} {
+		t.Run(change, func(t *testing.T) {
+			root := t.TempDir()
+			src, dst := filepath.Join(root, "origin"), filepath.Join(root, "target")
+			if err := os.Mkdir(src, 0700); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(src, "first")
+			write := func(name, data string) {
+				t.Helper()
+				if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(file, "original")
+			plan, err := captureMove(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Inject the external write after the staged copy has been made.
+			err = copyPathBeforePublish(src, dst, func(staged string) error {
+				switch change {
+				case "added":
+					write(filepath.Join(src, "late"), "new")
+				case "edited":
+					write(file, "modified")
+				case "replaced":
+					replacement := filepath.Join(root, "replacement")
+					write(replacement, "original")
+					if err := os.Rename(replacement, file); err != nil {
+						t.Fatal(err)
+					}
+				case "appended":
+					write(file, "original plus new bytes")
+				}
+				return plan.verify(src, staged)
+			}, false)
+			if !errors.Is(err, errMoveChanged) {
+				t.Fatalf("changed source published: %v", err)
+			}
+			if _, err := os.Stat(dst); !os.IsNotExist(err) {
+				t.Fatalf("unexpected destination after conflict: %v", err)
+			}
+			if _, err := os.Stat(file); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestMoveCleanupPreservesLateEntries(t *testing.T) {
+	base := t.TempDir()
+	src, dst := filepath.Join(base, "origin"), filepath.Join(base, "target")
+	if err := os.Mkdir(src, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "a"), []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := captureMove(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := copyPathBeforePublish(src, dst, func(staged string) error { return plan.verify(src, staged) }, false); err != nil {
+		t.Fatal(err)
+	}
+	late := filepath.Join(src, "late")
+	if err := os.WriteFile(late, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.removeCopied(src, dst); !errors.Is(err, errMoveChanged) {
+		t.Fatalf("expected move conflict, got %v", err)
+	}
+	if data, err := os.ReadFile(late); err != nil || string(data) != "new" {
+		t.Fatalf("late data lost: %q, %v", data, err)
+	}
+}
+
+func TestMoveKeepsChangedBytesWithSameTimestamp(t *testing.T) {
+	base := t.TempDir()
+	src, dst := filepath.Join(base, "origin"), filepath.Join(base, "target")
+	if err := os.WriteFile(src, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := captureMove(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := copyPathBeforePublish(src, dst, func(staged string) error { return plan.verify(src, staged) }, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(src, time.Time{}, plan[0].source.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.removeCopied(src, dst); !errors.Is(err, errMoveChanged) {
+		t.Fatalf("expected move conflict, got %v", err)
+	}
+	if data, err := os.ReadFile(src); err != nil || string(data) != "other" {
+		t.Fatalf("changed file lost: %q, %v", data, err)
+	}
+}
+
+func TestMoveRecoveryWhenSourceNameIsReused(t *testing.T) {
+	base := t.TempDir()
+	src := filepath.Join(base, "original")
+	old := filepath.Join(base, ".filehub-move-123", "original")
+	if err := os.Mkdir(filepath.Dir(old), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("held"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(restoreMoveSource(old, src, errMoveChanged), errMoveChanged) {
+		t.Fatal("expected conflict")
+	}
+	for name, want := range map[string]string{"original": "new", "FileHub-recovery-123": "held"} {
+		if data, err := os.ReadFile(filepath.Join(base, name)); err != nil || string(data) != want {
+			t.Fatalf("missing %s: %q, %v", name, data, err)
+		}
+	}
+}
+
 func TestCrossVolumeMoveKeepsUploadReceiptCurrent(t *testing.T) {
 	origin := maintenanceFixture(t)
 	destination, err := os.MkdirTemp("/dev/shm", "filehub-move-")

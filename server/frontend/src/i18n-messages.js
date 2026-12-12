@@ -326,6 +326,7 @@ export const messages = {
   searchActions: ["Действия", "Actions"],
   searchFileActions: ["Действия с файлом «{name}»", "Actions for {name}"],
   uploadReadFailed: ["Файл с устройства не удалось прочитать. Выберите его заново.", "The file could not be read from this device. Select it again."],
+  uploadNotPublished: ["Сервер не подтвердил сохранение файла. Сохраните оригинал и повторите загрузку.", "The server did not confirm the file was saved. Keep the original and retry the upload."],
   uploadInterrupted: ["Передача оборвалась. Повторите загрузку.", "The transfer was interrupted. Retry the upload."],
   fileClipboardCopied: ["В буфере FileHub {n}. Откройте папку и вставьте.", "FileHub copied {n}. Open a folder to paste."],
   fileClipboardChooseFolder: ["Откройте папку, в которую можно записывать файлы.", "Open a folder where you can add files."],

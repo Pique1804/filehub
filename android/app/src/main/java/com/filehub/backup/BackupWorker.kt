@@ -117,6 +117,7 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
         val sizes=LinkedHashMap<String,Long>(); val sent=HashMap<String,Long>(); val phases=HashMap<String,TransferPhase>()
         val names=HashMap<String,String>()
         var completedGeneration=Backup.generation(ctx)
+        var retryDeadline: Long? = null
         val processed=HashSet<String>()
         val networkLost=AtomicBoolean(false)
         fun progressKey(item: MediaScanner.Item)="${item.backupKey}|${item.size}|${item.modified}"
@@ -252,15 +253,16 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
                                 transferPending(items.filter { it.backupKey in missing }, ledger.all(scope))
                             }
                         }
+                        retryDeadline = ledger.nextRetry(scope, items)
                         completedGeneration=generation
                     } while(!networkLost.get() && Backup.generation(ctx)!=generation)
                 } finally { ticker.cancel() }
             }
             p.lastRun=System.currentTimeMillis()
-            val next=ledger.nextRetry(scope)
+            val next=retryDeadline
             val remaining=ledger.all(scope)
             val verificationPending=remaining.values.count {System.currentTimeMillis()-it.verifiedAt>ReceiptVerification.MAX_AGE_MS}
-            p.status=ReceiptVerification.Summary(done,networkLost.get() || failed>0 || next!=null,
+            p.status=ReceiptVerification.Summary(done,networkLost.get() || next!=null,
                 verificationPending,remaining.values.count {!it.valid}).text(ctx.appResources())
             synchronized(monitor){finalPhase=p.status}
             publish()

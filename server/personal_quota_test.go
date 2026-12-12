@@ -116,6 +116,56 @@ func TestQuotaRejectsPublicationAfterExternalFilesUseTheSpace(t *testing.T) {
 	}
 }
 
+func TestQuotaRetryFinalizesWithoutRetransmitting(t *testing.T) {
+	for _, published := range []bool{false, true} {
+		t.Run("alreadyPublished="+strconv.FormatBool(published), func(t *testing.T) {
+			f := quotaFixture(t)
+			loc := f.createAt(t, "7", "personal")
+			dir := filepath.Join(f.root, "personal")
+			out := filepath.Join(dir, "phone.mp4")
+			external := filepath.Join(dir, "extra")
+			if err := os.WriteFile(external, []byte("1"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if r := f.patch(loc, "0", []byte("content")); r.Code != http.StatusInsufficientStorage {
+				t.Fatal(r.Code, r.Body)
+			}
+			if r := f.patch(loc, "7", nil); r.Code != http.StatusInsufficientStorage {
+				t.Fatalf("premature retry succeeded: %d %s", r.Code, r.Body)
+			}
+			if err := os.Rename(external, filepath.Join(f.root, "extra")); err != nil {
+				t.Fatal(err)
+			}
+			if published {
+				// Covers an interrupted commit after writing the destination.
+				if err := os.WriteFile(out, []byte("content"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.restart(t)
+			r := f.call("HEAD", loc, "writer", nil, nil)
+			if r.Code != 200 || r.Header().Get("Upload-Offset") != "7" || r.Header().Get("X-Filehub-Pending") != "1" {
+				t.Fatalf("resume state: %d %v", r.Code, r.Header())
+			}
+			if r := f.call("GET", receiptURL(loc), "writer", nil, nil); r.Code != 404 {
+				t.Fatalf("HEAD created a receipt: %d", r.Code)
+			}
+			if r := f.patch(loc, "7", nil); r.Code != 204 || r.Header().Get("X-Filehub-Path") != "personal/phone.mp4" {
+				t.Fatalf("retry: %d %v %s", r.Code, r.Header(), r.Body)
+			}
+			if r := f.call("GET", receiptURL(loc), "writer", nil, nil); r.Code != 200 {
+				t.Fatal(r.Code, r.Body)
+			}
+			if data, err := os.ReadFile(out); err != nil || string(data) != "content" {
+				t.Fatalf("saved data %q %v", data, err)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+				t.Fatalf("expected original and one new file, got %v %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestPersonalQuotaCountsActiveStreamsAlongsideTUS(t *testing.T) {
 	f := quotaFixture(t)
 	account, err := loadProfile("writer")

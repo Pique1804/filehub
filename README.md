@@ -15,7 +15,7 @@ space on your phone.
 
 ## Install FileHub
 
-**1.40.28** · [Linux x86-64 installer](https://github.com/Pique1804/filehub/releases/download/v1.40.28/filehub-1.40.28-linux-amd64-installer.tar.gz) · [SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.28/filehub-1.40.28-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.28/filehub-1.40.28.apk) · [Release notes](https://github.com/Pique1804/filehub/releases/tag/v1.40.28)
+**1.40.29** · [Linux x86-64 installer](https://github.com/Pique1804/filehub/releases/download/v1.40.29/filehub-1.40.29-linux-amd64-installer.tar.gz) · [SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.29/filehub-1.40.29-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.29/filehub-1.40.29.apk) · [Release notes](https://github.com/Pique1804/filehub/releases/tag/v1.40.29)
 
 Already have the Android app? Open **Settings → App → Check for updates**.
 
@@ -36,7 +36,7 @@ setup wizard. Open it to create your account and choose your folders.
 | --- | --- |
 | Linux server | Debian 12 x86-64 with systemd is the tested install path for 1.40.22–1.40.26. The installer also targets Ubuntu 24.04 x86-64. |
 | Proxmox LXC | Run FileHub in a container and [connect physical drives from the Proxmox host](docs/installation.en.md#connect-a-physical-disk-in-proxmox-lxc). |
-| Docker Compose | The [Compose guide](docs/compose.md) uses 1.40.28 (with an optional Caddy HTTPS profile). Compose acceptance was completed with 1.40.20. |
+| Docker Compose | The [Compose guide](docs/compose.md) uses 1.40.29 (with an optional Caddy HTTPS profile). Compose acceptance was completed with 1.40.20. |
 | Windows, macOS and Linux computers | Open files, photos and videos in your browser, or connect to files over WebDAV. |
 | Android 8.0 or newer | Use the signed APK for photo backup and offline files and episodes. |
 | iPhone and iPad | Open your FileHub address in Safari to browse photos and access files. |

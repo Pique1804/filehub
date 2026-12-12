@@ -8,7 +8,7 @@ import kotlinx.coroutines.ensureActive
 
 /** Only exact, currently reachable server copies may be offered for deletion. */
 object FreeSpace {
-    private const val MAX_PER_CONFIRMATION = 500
+    internal const val MAX_PER_CONFIRMATION = 500
     private const val RECENT_SECONDS = 7 * 24 * 60 * 60L
 
     data class Candidate(
@@ -17,7 +17,7 @@ object FreeSpace {
         val independentCopy: BackupCopyState = BackupCopyState.Unknown,
     )
 
-    enum class Exclusion { NoReceipt, LocalChanged, LocalUnavailable, RemoteCopyMissing, CheckUnavailable, Limit }
+    enum class Exclusion { NoReceipt, LocalChanged, LocalUnavailable, RemoteCopyMissing, CheckUnavailable }
     enum class Kept { Favorite, FavoriteUnknown, Recent, Album }
 
     data class Protection(
@@ -40,11 +40,31 @@ object FreeSpace {
         val verified: List<Candidate>,
         val available: Boolean,
         val excluded: Map<Exclusion, Int> = emptyMap(),
+        // Keep a stable scan while this dialog is open. Only fresh verification can promote a candidate.
+        val pending: List<Candidate> = emptyList(),
     ) {
+        internal fun nextPage() = pending.take(MAX_PER_CONFIRMATION)
+
+        internal fun appendPage(checked: List<Candidate>, skipped: Map<Exclusion, Int>): Review {
+            val totals = excluded.toMutableMap()
+            for ((reason, count) in skipped) totals[reason] = (totals[reason] ?: 0) + count
+            // Advance past everything examined, including protected files and failed checks.
+            val consumed = minOf(MAX_PER_CONFIRMATION, pending.size)
+            return copy(verified = verified + checked, excluded = totals,
+                pending = if (consumed == pending.size) emptyList() else pending.subList(consumed, pending.size))
+        }
+
         fun selectable(protection: Protection, nowSeconds: Long): List<Candidate> =
             if (available) verified.filter { protection.keep(it.item, nowSeconds) == null } else emptyList()
 
+        internal fun selectEligible(selected: Set<String>, protection: Protection, nowSeconds: Long): Set<String> {
+            val eligible = selectable(protection, nowSeconds).map { it.receipt.key }
+            val retained = selected.intersect(eligible.toSet())
+            return (retained.asSequence() + eligible.asSequence()).distinct().take(MAX_PER_CONFIRMATION).toSet()
+        }
+
         internal fun exactSelection(keys: Set<String>, protection: Protection, nowSeconds: Long): List<Candidate> {
+            if (keys.size > MAX_PER_CONFIRMATION) return emptyList()
             val selected = selectable(protection, nowSeconds).filter { it.receipt.key in keys }
             return if (selected.size == keys.size) selected else emptyList()
         }
@@ -86,22 +106,31 @@ object FreeSpace {
                     }
                 }
             }
-            val result = verifyCurrent(ctx, scope, prefs.source, candidates)
-                ?: return Review(scope, uploaded, emptyList(), false, excluded)
-            for ((reason, count) in result.excluded) excluded.increment(reason, count)
+            reviewMore(ctx, fileChecks, Review(scope, uploaded, emptyList(), true, excluded, candidates))
+                ?: Review(scope, uploaded, emptyList(), false, excluded)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Review(scope, uploaded, emptyList(), false, excluded) }
+    }
+
+    suspend fun reviewMore(ctx: Context, fileChecks: Boolean, review: Review): Review? {
+        val scope = review.scope
+        val source = Prefs(ctx).source
+        if (!review.available || !sameScope(ctx, review)) return null
+        return try {
+            val result = verifyCurrent(ctx, scope, source, review.nextPage()) ?: return null
             val reviewed = if (fileChecks) {
                 result.verified.chunked(ReceiptVerification.BATCH_SIZE).flatMap { batch ->
-                    if (Prefs(ctx).backupScope() != scope) return Review(scope, uploaded, emptyList(), false, excluded)
-                    val proof = Api.backupCopies(prefs.source, batch.map { it.receipt })
+                    if (!sameScope(ctx, review)) return null
+                    val proof = Api.backupCopies(source, batch.map { it.receipt })
                     batch.map { candidate ->
                         candidate.copy(independentCopy = proof[candidate.receipt.key] ?: BackupCopyState.Unknown)
                     }
                 }
             } else result.verified
-            if (Prefs(ctx).backupScope() != scope) return Review(scope, uploaded, emptyList(), false, excluded)
-            Review(scope, uploaded, reviewed, true, excluded)
+            if (!sameScope(ctx, review)) return null
+            review.appendPage(reviewed, result.excluded)
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { Review(scope, uploaded, emptyList(), false, excluded) }
+        catch (e: Exception) { null }
     }
 
     // Keep the operation all-or-nothing if any selected item changes. Independent
@@ -135,7 +164,7 @@ object FreeSpace {
         val verificationServer = Net.cleanupVerificationServer(ctx) ?: return null
         val verified = ArrayList<Candidate>()
         val excluded = mutableMapOf<Exclusion, Int>()
-        var visited = 0
+        if (candidates.size > MAX_PER_CONFIRMATION) return null
         for (batch in candidates.chunked(ReceiptVerification.BATCH_SIZE)) {
             if (Net.cleanupVerificationServer(ctx) != verificationServer || Prefs(ctx).backupScope() != scope) return null
             val checks = Api.reconcile(source, batch.map { it.receipt }, verificationServer) ?: return null
@@ -143,7 +172,6 @@ object FreeSpace {
             for (candidate in batch) {
                 job.ensureActive()
                 if (Prefs(ctx).backupScope() != scope) return null
-                visited++
                 val check = checks[candidate.receipt.key]
                 if (check == null || !check.verified || !check.valid) {
                     excluded.increment(if (check?.verified == true) Exclusion.RemoteCopyMissing else Exclusion.CheckUnavailable)
@@ -160,10 +188,6 @@ object FreeSpace {
                     continue
                 }
                 verified.add(candidate.copy(item = local))
-                if (verified.size == MAX_PER_CONFIRMATION) {
-                    excluded.increment(Exclusion.Limit, candidates.size - visited)
-                    return if (Prefs(ctx).backupScope() == scope) Verification(verified, excluded) else null
-                }
             }
         }
         return if (Prefs(ctx).backupScope() == scope) Verification(verified, excluded) else null

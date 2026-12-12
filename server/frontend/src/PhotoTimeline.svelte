@@ -21,15 +21,17 @@
     const rowHeight = cell + (desktop ? 26 + gap : 44);
     untrack(() => {
       const v = $virtualizer;
-      let anchor = -1;
-      if (node?.scrollTop && previousPhotos === currentPhotos && previousColumns !== count) {
+      let anchor = -1, inset = 0;
+      if (node?.scrollTop && previousRows && (previousPhotos !== currentPhotos || previousColumns !== count)) {
         const firstVisible = v.getVirtualItems().find(item => item.end > node.scrollTop);
         const oldRow = previousRows[firstVisible?.index];
         if (oldRow?.type === 'date') anchor = list.findIndex(row => row.key === oldRow.key);
         else if (oldRow?.photos.length) {
-          const photo = oldRow.photos[0];
-          anchor = list.findIndex(row => row.photos?.includes(photo));
+          const keys = new Set(oldRow.photos.map(photoKey));
+          anchor = list.findIndex(row => row.photos?.some(photo => keys.has(photoKey(photo))));
         }
+        if (firstVisible) inset = node.scrollTop - firstVisible.start;
+        if (previousColumns === count && anchor === firstVisible?.index) anchor = -1;
       }
       previousRows = list;
       previousColumns = count;
@@ -38,7 +40,10 @@
         getItemKey:i => list[i]?.key || 'footer', estimateSize:i => list[i]?.type === 'photos' ? rowHeight : 64});
       v.measure();
       if (anchor >= 0) void tick().then(() => {
-        if (node === scroller && list === previousRows) v.scrollToIndex(anchor, {align:'start'});
+        if (node === scroller && list === previousRows) {
+          const offset = v.getOffsetForIndex(anchor, 'start');
+          if (offset) v.scrollToOffset(offset[0] + inset);
+        }
       });
     });
   });

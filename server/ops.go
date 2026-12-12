@@ -162,7 +162,9 @@ func handleMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := moveFileReferences(q.Get("source"), q.Get("path"), destSource, joinRel(q.Get("dest"), filepath.Base(full))); err != nil {
-		if errors.Is(err, unix.EEXIST) {
+		if errors.Is(err, errMoveChanged) {
+			http.Error(w, errMoveChanged.Error(), http.StatusConflict)
+		} else if errors.Is(err, unix.EEXIST) {
 			http.Error(w, "destination exists", http.StatusConflict)
 		} else {
 			http.Error(w, err.Error(), 503)

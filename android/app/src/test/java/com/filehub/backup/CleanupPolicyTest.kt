@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -50,5 +51,57 @@ class CleanupPolicyTest {
         assertTrue(review.exactSelection(setOf(allowed.receipt.key, favorite.receipt.key), protection, now).isEmpty())
         assertTrue(review.exactSelection(setOf(allowed.receipt.key, "unknown"), protection, now).isEmpty())
         assertTrue(review.copy(available = false).exactSelection(setOf(allowed.receipt.key), protection, now).isEmpty())
+    }
+
+    @Test fun protectedFirstFiveHundredCannotHideNextEligiblePhoto() {
+        val protected = (1L..500L).map { candidate(item(it, favorite = true)) }
+        val next = candidate(item(501))
+        val pending = FreeSpace.Review("fixture", 501, emptyList(), true, pending = protected + next)
+        val options = FreeSpace.Protection()
+        val first = pending.appendPage(pending.nextPage(), emptyMap())
+        assertTrue(first.selectable(options, now).isEmpty())
+        assertEquals(listOf(next), first.nextPage())
+        val second = first.appendPage(first.nextPage(), emptyMap())
+        assertTrue(second.pending.isEmpty())
+        assertEquals(setOf(next.receipt.key), second.selectEligible(emptySet(), options, now))
+        val unrestricted = options.copy(favorites = false)
+        val all = second.selectEligible(setOf(next.receipt.key), unrestricted, now)
+        assertEquals(500, all.size)
+        assertTrue(next.receipt.key in all)
+        assertTrue(second.exactSelection(second.verified.map { it.receipt.key }.toSet(), unrestricted, now).isEmpty())
+    }
+
+    @Test fun failedChecksAdvanceThePageAndNeverBecomeSelectable() {
+        val candidates = (1L..501L).map { candidate(item(it)) }
+        val pending = FreeSpace.Review("fixture", 501, emptyList(), true, pending = candidates)
+        val first = pending.appendPage(emptyList(), mapOf(FreeSpace.Exclusion.RemoteCopyMissing to 500))
+        assertEquals(listOf(candidates.last()), first.nextPage())
+        assertTrue(first.selectable(FreeSpace.Protection(), now).isEmpty())
+    }
+
+    @Test fun manualUploadQueueSupportsUseOnAndroidNine() {
+        ManualUploads(RuntimeEnvironment.getApplication()).use { queue ->
+            assertTrue(queue.pending("fixture").isEmpty())
+        }
+    }
+
+    @Test fun retriesFollowCurrentScanAndRevisionWithoutErasingHistory() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val missing = item(11)
+        val active = item(12)
+        BackupLedger(ctx).use { ledger ->
+            ledger.enqueue("fixture", missing)
+            ledger.failed("fixture", missing, "fixture")
+            ledger.resetRetries("fixture")
+            assertNull(ledger.nextRetry("fixture", emptyList()))
+            assertNull(ledger.nextRetry("fixture", listOf(active)))
+            assertNull(ledger.nextRetry("fixture", listOf(missing.copy(modified = now))))
+            assertNull(ledger.nextRetry("other", listOf(missing)))
+            ledger.enqueue("fixture", active)
+            ledger.failed("fixture", active, "fixture")
+            assertTrue(ledger.nextRetry("fixture", listOf(active))!! > 0L)
+            assertEquals(0L, ledger.nextRetry("fixture", listOf(missing, active))!!)
+            assertEquals(2, ledger.history("fixture").size)
+        }
     }
 }

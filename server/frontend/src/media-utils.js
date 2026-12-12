@@ -56,11 +56,32 @@ export function timelineRows(photos, columns, locale = 'ru', groupByDate = true)
 // Resume fingerprints must include the chosen destination and account, not just
 // the local filename. Switching folders/accounts must never resume into another.
 export function uploadFingerprint(file, account, source, path) {
-  return JSON.stringify(['filehub-v2', account, source, path, file.name, file.size, file.lastModified]);
+  return JSON.stringify(['filehub-v3', account, source, path, file.name, file.size, file.lastModified]);
 }
 
-export function mergePhotoTimelinePage(existing, page) {
-  if (!existing.length || existing.length <= page.length) return page;
-  const pageKeys = new Set(page.map(photoKey));
-  return [...page, ...existing.filter(photo => !pageKeys.has(photoKey(photo)))];
+// Refresh one contiguous prefix of the new snapshot. Never join an old tail
+// onto a new first page: deletions would linger and large inserts leave gaps.
+export async function refreshPhotoTimeline({source, path, token, loaded, total, signal}) {
+  const photos = [];
+  let nextCursor = '', target = Math.max(240, loaded), newTotal;
+  do {
+    const params = new URLSearchParams({source, path, snapshot:token,
+      limit:String(Math.min(1000, target - photos.length))});
+    if (nextCursor) params.set('after', nextCursor);
+    const response = await fetch('/api/photos?' + params, {signal, cache:'no-store'});
+    if (!response.ok) throw new Error('Photo snapshot unavailable');
+    const page = await response.json();
+    if (!Array.isArray(page.photos) || (page.nextCursor && (!page.photos.length || page.nextCursor === nextCursor))) {
+      throw new Error('Invalid photo page');
+    }
+    if (newTotal === undefined) {
+      newTotal = page.total;
+      // Keep the previously visible region after an import, but don't
+      // download a whole new library in one background refresh.
+      target = Math.max(target, loaded + Math.min(1000, Math.max(0, newTotal - total)));
+    }
+    photos.push(...page.photos);
+    nextCursor = page.nextCursor || '';
+  } while (nextCursor && photos.length < target);
+  return {photos, nextCursor, total:newTotal ?? photos.length};
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {filterPlaces,mergePhotoTimelinePage,placesGeoJSON,photoGridLayout,photoKey,thumbUrl,timelineRows,uploadFingerprint} from '../src/media-utils.js';
+import {filterPlaces,refreshPhotoTimeline,placesGeoJSON,photoGridLayout,photoKey,thumbUrl,timelineRows,uploadFingerprint} from '../src/media-utils.js';
 const p={source:'disk',path:'a.jpg',name:'a.jpg',lat:60,lon:30,modTime:new Date('2026-06-01T12:00:00').getTime()/1000};
 test('map filters include the entire local end date and reject invalid GPS',()=>{
  assert.deepEqual(filterPlaces([p,{...p,lat:NaN},{...p,lon:181},{...p,source:'other'}],'2026-06-01','2026-06-01','disk'),[p]);
@@ -50,10 +50,43 @@ test('gallery thumbnails use the same width as the server prewarm', () => {
   assert.equal(new URL(thumbUrl(p, 2048), 'http://localhost').searchParams.get('w'), '2048');
 });
 
-test('timeline auto-refresh merges new top items while preserving loaded scroll pages', () => {
-  const item = name => ({source:'disk', path:name, name});
-  const fresh = ['new.jpg', '1.jpg', '2.jpg'].map(item);
-  assert.deepEqual(mergePhotoTimelinePage(['1.jpg', '2.jpg'].map(item), fresh).map(photo => photo.name), ['new.jpg', '1.jpg', '2.jpg']);
-  const scrolled = ['1.jpg', '2.jpg', '3.jpg', '4.jpg'].map(item);
-  assert.deepEqual(mergePhotoTimelinePage(scrolled, fresh).map(photo => photo.name), ['new.jpg', '1.jpg', '2.jpg', '3.jpg', '4.jpg']);
+function mockTimeline(t, count, conflict = false) {
+  const photos = Array.from({length:count}, (_, index) => ({...p, path:'photos/'+index+'.jpg'}));
+  t.mock.method(globalThis, 'fetch', async url => {
+    const query = new URL(url, 'https://example.invalid').searchParams;
+    assert.equal(query.get('snapshot'), 'new');
+    assert.equal(query.get('source'), 'disk');
+    assert.equal(query.get('path'), 'photos');
+    const start = Number(query.get('after')), limit = Number(query.get('limit'));
+    if (conflict && start) return new Response(null, {status:409});
+    assert.ok(limit > 0 && limit <= 1000);
+    const end = start + limit;
+    return Response.json({photos:photos.slice(start,end), total:count,
+      nextCursor:end < count ? String(end) : ''});
+  });
+  return photos;
+}
+
+const refresh = (loaded, total = loaded) => refreshPhotoTimeline({
+  source:'disk', path:'photos', token:'new', loaded, total,
+});
+
+test('a remote deletion removes the stale tile and resets the cursor', async t => {
+  const photos = mockTimeline(t,1);
+  assert.deepEqual(await refresh(2), {photos,total:1,nextCursor:''});
+});
+
+test('refresh includes more than one page of new photos and the previously visible tail', async t => {
+  const photos = mockTimeline(t,780);
+  assert.deepEqual(await refresh(480), {photos,total:780,nextCursor:''});
+});
+
+test('refresh replaces the entire visible prefix and yields its own cursor', async t => {
+  const photos = mockTimeline(t,5000);
+  assert.deepEqual(await refresh(1200,5001), {photos:photos.slice(0,1200),total:5000,nextCursor:'1200'});
+});
+
+test('a changed snapshot discards partial results', async t => {
+  mockTimeline(t,780,true);
+  await assert.rejects(refresh(480), /snapshot/);
 });

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.40.29
+
+- Cross-volume moves verify the staged copy and stop on changes to the source. Files added while a folder is moving are preserved.
+- Failed restores to personal folders keep the original trash entry available for another attempt.
+- Web uploads verify the server's SHA-256 before leaving the queue. Separate files with the same name, size and timestamp keep separate queue entries. Older partial web transfers may restart once.
+- Retry saving a fully transferred file after a disk error or after making space within a personal quota, without uploading all its bytes again.
+- Refresh the loaded photo timeline when another device deletes photos or uploads more than one page.
+- Android keeps batch actions tied to the selected paths, skips retries for unavailable media and lets you review more cleanup candidates while protecting favorites.
+
 ## 1.40.28
 
 - Keep login attempts bounded while allowing new users to sign in even when the limiter is full.

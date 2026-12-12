@@ -5,13 +5,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
+	"github.com/tus/lockfile"
 	"github.com/tus/tusd/v2/pkg/filelocker"
 	"github.com/tus/tusd/v2/pkg/filestore"
 	tusd "github.com/tus/tusd/v2/pkg/handler"
@@ -103,8 +107,11 @@ func registerTUS(mux *http.ServeMux, stagingDir string) error {
 	mux.HandleFunc("/api/upload/preflight", requireUploadMutation(handleUploadPreflight))
 	mux.HandleFunc("GET /api/profile/quota", requireBrowse(handlePersonalQuota))
 	registerPartialUploads(mux, stagingDir)
-	mux.Handle("/files/", authorizeTUS(stagingDir, http.StripPrefix("/files/", handler)))
-	mux.Handle("/files", authorizeTUS(stagingDir, http.StripPrefix("/files", handler)))
+	retry := handler.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		retryTUSPublication(w, r, stagingDir)
+	}))
+	mux.Handle("/files/", authorizeTUS(stagingDir, http.StripPrefix("/files/", handler), retry))
+	mux.Handle("/files", authorizeTUS(stagingDir, http.StripPrefix("/files", handler), retry))
 	quotaTUSDirectory = stagingDir
 	return nil
 }
@@ -134,7 +141,7 @@ func (store quotaFileStore) NewUpload(ctx context.Context, info tusd.FileInfo) (
 
 var tusdDestinationDenied = tusd.NewError("ERR_FOLDER_ACCESS", "upload is outside the personal folder", http.StatusForbidden)
 
-func authorizeTUS(staging string, next http.Handler) http.Handler {
+func authorizeTUS(staging string, next, retry http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := requestProfile(r)
 		if !ok {
@@ -155,6 +162,12 @@ func authorizeTUS(staging string, next http.Handler) http.Handler {
 		if usesExisting {
 			var err error
 			info, err = tusUploadInfo(staging, id)
+			// A lost response can be retried after the staging files have
+			// been removed. Only the owner's current receipt can confirm it.
+			if r.Method == http.MethodPatch && errors.Is(err, os.ErrNotExist) && uploadIDPattern.MatchString(id) && r.ContentLength <= 0 {
+				retry.ServeHTTP(w, withProfile(r, account))
+				return
+			}
 			if err != nil || info.MetaData["fh_owner"] != account.username || info.MetaData["fh_scope_version"] != account.version {
 				http.NotFound(w, r)
 				return
@@ -174,30 +187,139 @@ func authorizeTUS(staging string, next http.Handler) http.Handler {
 					http.Error(w, "Restart this upload with a known file size.", http.StatusLengthRequired)
 					return
 				}
-				if account.personalLimit() > 0 && r.Method == http.MethodHead {
-					if blob, err := os.Lstat(filepath.Join(staging, id)); err == nil && info.Size > 0 && blob.Size() >= info.Size {
-						if _, err := readUploadReceipt(staging, id); err != nil {
-							fileMutationMu.Lock()
-							current, quotaErr := quotaAccount(withProfile(r, account).Context())
-							if quotaErr == nil {
-								quotaErr = checkQuotaGrowth(r.Context(), current, info.Size, id)
-							}
-							fileMutationMu.Unlock()
-							if writeQuotaError(w, quotaErr) {
-								return
-							}
-							http.Error(w, "Upload data has arrived but the file has not been published. Check the quota or cancel this incomplete upload.", http.StatusConflict)
-							return
-						}
-					}
-				}
 			default:
 				http.Error(w, "unsupported upload request", http.StatusForbidden)
 				return
 			}
 		}
-		next.ServeHTTP(w, withProfile(r, account))
+		r = withProfile(r, account)
+		if !info.SizeIsDeferred && r.Method == http.MethodPatch {
+			// tusd normally short-circuits offset == size with a 204 and
+			// never calls the finish hook again, even if publication failed.
+			if offset, err := strconv.ParseInt(r.Header.Get("Upload-Offset"), 10, 64); err == nil && offset == info.Size {
+				retry.ServeHTTP(w, r)
+				return
+			}
+		}
+		if !info.SizeIsDeferred && r.Method == http.MethodHead {
+			blob, err := os.Lstat(filepath.Join(staging, id))
+			if err == nil && blob.Mode().IsRegular() && blob.Size() == info.Size {
+				if _, err := readUploadReceipt(staging, id); err != nil {
+					w.Header().Set("X-Filehub-Pending", "1")
+					if account.personalLimit() > 0 && writeQuotaError(w, pendingTUSQuota(r.Context(), staging, info)) {
+						return
+					}
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
 	})
+}
+
+// HEAD is read-only. When the destination was written but its receipt failed,
+// the same bytes must not count twice against a full quota.
+func pendingTUSQuota(ctx context.Context, staging string, info tusd.FileInfo) error {
+	// This is an advisory read, like the quota endpoint. The finish hook
+	// enforces the limit under fileMutationMu before it can create a file.
+	current, err := quotaAccount(ctx)
+	if err != nil {
+		return err
+	}
+	err = checkQuotaGrowth(ctx, current, info.Size, info.ID)
+	if !errors.Is(err, errPersonalQuota) {
+		return err
+	}
+	md := info.MetaData
+	dir, ok := current.folders.uploadDirectory(md["source"], md["path"])
+	if !ok || badName(md["filename"]) {
+		return err
+	}
+	blob := filepath.Join(staging, info.ID)
+	for i := 0; i < uploadNameAttempts; i++ {
+		dest := filepath.Join(dir, uploadCandidateName(md["filename"], i))
+		same, compareErr := filesEqual(blob, dest)
+		if compareErr != nil || ctx.Err() != nil {
+			break
+		}
+		if same {
+			return nil
+		}
+	}
+	return err
+}
+
+// Retry only the commit of a fully received upload. Use the same lock as
+// tusd and the cleanup worker, then re-read the authenticated staging record.
+func retryTUSPublication(w http.ResponseWriter, r *http.Request, staging string) {
+	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/files"), "/")
+	offset, err := strconv.ParseInt(r.Header.Get("Upload-Offset"), 10, 64)
+	if err != nil || offset < 0 || !uploadIDPattern.MatchString(id) {
+		http.Error(w, "invalid upload offset or id", http.StatusBadRequest)
+		return
+	}
+	if r.Header.Get("Content-Type") != "application/offset+octet-stream" {
+		http.Error(w, "invalid upload content type", http.StatusUnsupportedMediaType)
+		return
+	}
+	if n, err := io.Copy(io.Discard, io.LimitReader(r.Body, 1)); err != nil || n != 0 {
+		http.Error(w, "finalization requires an empty body", http.StatusConflict)
+		return
+	}
+	path, err := filepath.Abs(filepath.Join(staging, id+".lock"))
+	if err != nil {
+		http.Error(w, "upload unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	lock := lockfile.Lockfile(path)
+	if err := lock.TryLock(); err != nil {
+		http.Error(w, "upload busy", http.StatusLocked)
+		return
+	}
+	defer lock.Unlock()
+
+	account, ok := authenticateProfile(r)
+	if !ok || account.role == "viewer" {
+		http.NotFound(w, r)
+		return
+	}
+	var response tusd.HTTPResponse
+	if saved, readErr := readUploadReceipt(staging, id); readErr == nil {
+		if !canReadUploadReceipt(account, saved) || !receiptCurrent(saved) || saved.Size != offset {
+			http.NotFound(w, r)
+			return
+		}
+		response = receiptResponse(saved)
+	} else {
+		info, err := tusUploadInfo(staging, id)
+		if err != nil || !ownsTUSInfo(info, account) {
+			http.NotFound(w, r)
+			return
+		}
+		blob := filepath.Join(staging, id)
+		st, err := os.Lstat(blob)
+		if err != nil || !st.Mode().IsRegular() || info.SizeIsDeferred || info.Size != offset || st.Size() != offset {
+			http.Error(w, "upload offset mismatch", http.StatusConflict)
+			return
+		}
+		info.Storage = map[string]string{"Path": blob, "InfoPath": blob + ".info"}
+		event := tusd.HookEvent{Context: r.Context(), Upload: info, HTTPRequest: tusd.HTTPRequest{Header: r.Header}}
+		response, err = finishTUSUpload(event, staging)
+		if err != nil {
+			var protocolError tusd.Error
+			if errors.As(err, &protocolError) {
+				http.Error(w, protocolError.Error(), protocolError.HTTPResponse.StatusCode)
+			} else {
+				http.Error(w, "upload publication failed", http.StatusInternalServerError)
+			}
+			return
+		}
+		log.Printf("filehub: UploadFinished id=%s size=%d retry=true", id, offset)
+	}
+	for key, value := range response.Header {
+		w.Header().Set(key, value)
+	}
+	w.Header().Set("Upload-Offset", strconv.FormatInt(offset, 10))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func ownsTUSInfo(upload tusd.FileInfo, account profileIdentity) bool {

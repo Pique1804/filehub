@@ -66,6 +66,7 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
     var health by remember { mutableStateOf<BackupHealth?>(null) }
     var review by remember { mutableStateOf<FreeSpace.Review?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Int?>(null) }
     var pendingCount by remember { mutableIntStateOf(0) }
     var protection by remember { mutableStateOf(FreeSpace.Protection()) }
@@ -89,13 +90,36 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
         review = withContext(Dispatchers.IO) { FreeSpace.review(ctx, status.fileChecks) }
     }
 
+    fun checkMore() {
+        val current = review ?: return
+        if (busy || loadingMore || !current.available || current.pending.isEmpty()) return
+        val fileChecks = health?.fileChecks == true
+        loadingMore = true
+        message = null
+        scope.launch {
+            try {
+                val next = withContext(Dispatchers.IO) { FreeSpace.reviewMore(ctx, fileChecks, current) }
+                if (review !== current) return@launch
+                if (!FreeSpace.sameScope(ctx, current)) {
+                    review = current.copy(verified = emptyList(), pending = emptyList(), available = false)
+                    selected = emptySet()
+                    message = R.string.cleanup_recheck_failed
+                } else if (next != null) {
+                    review = next
+                } else {
+                    message = R.string.cleanup_fresh_unavailable
+                }
+            } finally { loadingMore = false }
+        }
+    }
+
     fun continueCleanup() {
         val checked = review ?: return
-        if (Build.VERSION.SDK_INT < 30 || busy || selected.isEmpty()) return
+        if (Build.VERSION.SDK_INT < 30 || busy || loadingMore || selected.isEmpty()) return
         val chosen = selected
         val options = protection
+        busy = true
         scope.launch {
-            busy = true
             message = R.string.cleanup_rechecking
             val uris = withContext(Dispatchers.IO) { FreeSpace.confirmedUris(ctx, checked, chosen, options) }
             if (uris.isEmpty() || Net.cleanupVerificationServer(ctx) == null || !FreeSpace.sameScope(ctx, checked)) {
@@ -123,7 +147,7 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
     val albums = remember(verified) { verified.map { it.item.album }.distinct().sorted() }
     val selectable = remember(result, protection, now) { result?.selectable(protection, now).orEmpty() }
     val selection = selectable.filter { it.receipt.key in selected }
-    val controlsEnabled = !busy && result?.available == true && Build.VERSION.SDK_INT >= 30
+    val controlsEnabled = !busy && !loadingMore && result?.available == true && Build.VERSION.SDK_INT >= 30
     val resources = LocalAppResources.current
 
     fun protect(options: FreeSpace.Protection) {
@@ -156,7 +180,14 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
                                 val copies = verified.count { it.independentCopy == BackupCopyState.Confirmed }
                                 Text(appString(R.string.cleanup_separate_count, copies))
                                 if (!result.available) Text(appString(R.string.cleanup_fresh_unavailable))
-                                else if (verified.isEmpty()) Text(appString(R.string.cleanup_empty))
+                                else if (verified.isEmpty() && result.pending.isEmpty()) Text(appString(R.string.cleanup_empty))
+                                if (result.available && result.pending.isNotEmpty()) {
+                                    if (loadingMore) Text(appString(R.string.cleanup_checking))
+                                    else TextButton(enabled = !busy, onClick = ::checkMore) {
+                                        Text(appString(R.string.cleanup_check_more, minOf(result.pending.size, FreeSpace.MAX_PER_CONFIRMATION),
+                                            result.pending.size))
+                                    }
+                                }
                                 if (result.excluded.isNotEmpty()) {
                                     Text(appString(R.string.cleanup_excluded_heading), style = MaterialTheme.typography.titleSmall)
                                     result.excluded.forEach { (reason, count) ->
@@ -190,11 +221,14 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
                             }
                         }
                         item {
-                            val allSelected = selection.size == selectable.size && selectable.isNotEmpty()
+                            val allSelected = selection.size == minOf(selectable.size, FreeSpace.MAX_PER_CONFIRMATION)
+                            if (selectable.size > FreeSpace.MAX_PER_CONFIRMATION) {
+                                Text(appString(R.string.cleanup_selection_limit, FreeSpace.MAX_PER_CONFIRMATION))
+                            }
                             TextButton(enabled = controlsEnabled && selectable.isNotEmpty(), onClick = {
-                                selected = if (allSelected) emptySet() else selectable.map { it.receipt.key }.toSet()
+                                selected = if (allSelected) emptySet() else result?.selectEligible(selected, protection, now).orEmpty()
                             }) {
-                                Text(appString(if (allSelected) R.string.cleanup_clear_selection else R.string.cleanup_select_available))
+                                Text(appString(if (allSelected && selection.isNotEmpty()) R.string.cleanup_clear_selection else R.string.cleanup_select_available))
                             }
                         }
                     }
@@ -202,8 +236,10 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
                         HorizontalDivider()
                         val keep = protection.keep(candidate.item, now)
                         val key = candidate.receipt.key
-                        CleanupChoice(candidate.item.name, key in selected, controlsEnabled && keep == null) { checked ->
-                            selected = if (checked) selected + key else selected - key
+                        val canChange = key in selected || selected.size < FreeSpace.MAX_PER_CONFIRMATION
+                        CleanupChoice(candidate.item.name, key in selected, controlsEnabled && keep == null && canChange) { checked ->
+                            if (!checked) selected = selected - key
+                            else if (selected.size < FreeSpace.MAX_PER_CONFIRMATION) selected = selected + key
                         }
                         Text(appString(R.string.cleanup_file_detail, localizedSize(resources, candidate.item.size), candidate.item.album),
                             style = MaterialTheme.typography.bodySmall)
@@ -249,7 +285,6 @@ private val FreeSpace.Exclusion.label: Int
         FreeSpace.Exclusion.LocalUnavailable -> R.string.cleanup_excluded_local
         FreeSpace.Exclusion.RemoteCopyMissing -> R.string.cleanup_excluded_remote
         FreeSpace.Exclusion.CheckUnavailable -> R.string.cleanup_excluded_unconfirmed
-        FreeSpace.Exclusion.Limit -> R.string.cleanup_excluded_limit
     }
 
 private val FreeSpace.Kept.label: Int

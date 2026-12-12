@@ -14,10 +14,14 @@ class FileListingModel:ViewModel() {
     val online=mutableStateOf(true)
     private data class Listing(val sources:List<Source>,val entries:List<Entry>,val time:Long)
     private val cache=LinkedHashMap<Pair<String?,String>,Listing>(16,0.75f,true)
+    private var displayed: Pair<String?, String>? = null
+    internal fun displays(source: String, path: String) = displayed == (source to path)
+    internal fun invalidateListings() = cache.clear()
     private var request:Job?=null
     fun load(source:String?,path:String,force:Boolean) {
         request?.cancel()
         val key=source to path
+        displayed=key
         val saved=cache[key]
         sources.value=saved?.sources.orEmpty();entries.value=saved?.entries.orEmpty();failed.value=false
         if(!force && saved!=null && android.os.SystemClock.elapsedRealtime()-saved.time<60_000){loading.value=false;return}

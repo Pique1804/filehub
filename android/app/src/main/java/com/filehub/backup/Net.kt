@@ -28,7 +28,7 @@ object Net {
     private var generation = 0L
     private var signedOut = false
     @Volatile private var active: Session? = null
-    private val backupSession = ThreadLocal<Session>()
+    private val pinnedSession = ThreadLocal<Session>()
     @Volatile var onSessionChanged: (() -> Unit)? = null
     val server: String get() = active?.account?.base ?: ""
     val user: String get() = active?.account?.user ?: ""
@@ -99,16 +99,20 @@ object Net {
 
     private val anonymous = OkHttpClient.Builder().build()
     private fun requestSession(): Session? {
-        val pinned = backupSession.get() ?: return active
+        val pinned = pinnedSession.get() ?: return active
         return synchronized(lock) {
             if (signedOut || active !== pinned || generation != pinned.epoch) {
-                throw IOException("Backup account changed")
+                throw IOException("FileHub account changed")
             }
             pinned
         }
     }
 
     val client: OkHttpClient get() = requestSession()?.client ?: anonymous
+
+    /** A queued file operation must never acquire the next signed-in user's session. */
+    internal fun captureSession(): kotlin.coroutines.CoroutineContext? =
+        active?.let { pinnedSession.asContextElement(it) }
 
     internal fun activeEndpoint(): Pair<String, OkHttpClient> = checkNotNull(active).let {
         it.account.base to it.client
@@ -153,7 +157,7 @@ object Net {
         if (!isTrustedBackupConnection(ctx, endpoint)) return null
         val session = selectSession(endpoint, user, pass, false) ?: return null
         if (!session.authenticate()) return null
-        return withContext(backupSession.asContextElement(session)) { block() }
+        return withContext(pinnedSession.asContextElement(session)) { block() }
     }
 
     private fun ipv4Parts(host: String): List<Int> = host.split('.')

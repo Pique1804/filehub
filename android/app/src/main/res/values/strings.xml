@@ -118,7 +118,8 @@
     <string name="cleanup_excluded_local">Не удалось прочитать на телефоне — %1$d</string>
     <string name="cleanup_excluded_remote">Копия на сервере отсутствует или отличается — %1$d</string>
     <string name="cleanup_excluded_unconfirmed">Не удалось подтвердить копию на сервере — %1$d</string>
-    <string name="cleanup_excluded_limit">Остались на следующий проход из-за лимита — %1$d</string>
+    <string name="cleanup_check_more">Проверить ещё %1$d из %2$d оставшихся</string>
+    <string name="cleanup_selection_limit">За один раз можно выбрать до %1$d файлов.</string>
     <string name="cleanup_kept_favorite">Останется на телефоне: избранное</string>
     <string name="cleanup_kept_unknown">Останется на телефоне: статус избранного недоступен</string>
     <string name="cleanup_kept_recent">Останется на телефоне: недавний файл</string>

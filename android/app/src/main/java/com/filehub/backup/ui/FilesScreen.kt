@@ -200,52 +200,61 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
     var newFolder by remember { mutableStateOf(false) }
     var renameItem by remember { mutableStateOf<Entry?>(null) }
     var addMenu by remember { mutableStateOf(false) }
-    var confirmDel by remember { mutableStateOf(false) }
+    var pendingDelete by remember(model) { mutableStateOf<FileBatch?>(null) }
     val sel = rememberSelection()
     fun keyOf(e: Entry) = (if (e.isDir) "d:" else "f:") + e.name
 
     fun toast(s: String) = scope.launch { snackbar.showSnackbar(s) }
     fun toast(@StringRes id: Int, vararg args: Any) = toast(latestResources.getString(id, *args))
     fun reload() { model.load(source,path,force=true); quotaRefresh++ }
-    LaunchedEffect(source,path){sel.clear();model.load(source,path,force=false)}
+    LaunchedEffect(model,source,path){sel.clear();model.load(source,path,force=false)}
     LaunchedEffect(model,source,path,quotaRefresh) {
         quota = withContext(Dispatchers.IO) { Api.personalQuota() }
     }
 
-    fun selectedEntries() = entries.filter { keyOf(it) in sel.ids }
+    fun selectedBatch(filesOnly: Boolean = false): FileBatch? {
+        val disk = source ?: return null
+        val folder = path
+        if (!model.displays(disk, folder)) return null
+        return FileBatch.capture(disk, folder, entries.filter { (!filesOnly || !it.isDir) && keyOf(it) in sel.ids })
+    }
+    fun afterBatch() {
+        // The user may already be viewing a different folder.
+        model.invalidateListings()
+        reload()
+    }
     fun batchDownload() {
-        val items = selectedEntries().filter { !it.isDir }; sel.clear()
-        if (items.isEmpty()) return
+        val batch = selectedBatch(filesOnly = true) ?: return
+        sel.clear()
         scope.launch {
-            withContext(Dispatchers.IO) {
-                for (e in items) Downloader.toDevice(ctx, source!!, joinPath(path, e.name), e.name)
+            batch.execute {
+                Downloader.toDevice(ctx, it.source, it.path, it.name)
+                true
             }
-            toast(latestResources.getQuantityString(R.plurals.file_ui_download_started, items.size, items.size))
+            toast(latestResources.getQuantityString(R.plurals.file_ui_download_started, batch.size, batch.size))
         }
     }
-    fun batchDelete() {
-        val items = selectedEntries(); sel.clear()
+    fun batchDelete(batch: FileBatch) {
+        pendingDelete = null
+        sel.clear()
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { items.count { Api.delete(source!!, joinPath(path, it.name)) } }
-            toast(R.string.file_ui_trashed_count, ok, items.size); reload()
+            val ok = batch.execute { Api.delete(it.source, it.path) }
+            toast(R.string.file_ui_trashed_count, ok, batch.size)
+            afterBatch()
         }
     }
-    var moveItems by remember { mutableStateOf<List<Entry>>(emptyList()) }
-    var moveCopy by remember { mutableStateOf(false) }
-    var showMovePicker by remember { mutableStateOf(false) }
-    fun startMove(copy: Boolean) { moveItems = selectedEntries(); moveCopy = copy; if (moveItems.isNotEmpty()) showMovePicker = true }
-    fun doMove(ds: String, dp: String) {
-        val items = moveItems; val copy = moveCopy
-        showMovePicker = false; sel.clear()
+    var pendingMove by remember(model) { mutableStateOf<Pair<FileBatch, Boolean>?>(null) }
+    fun startMove(copy: Boolean) { pendingMove = selectedBatch()?.let { it to copy } }
+    fun doMove(batch: FileBatch, copy: Boolean, ds: String, dp: String) {
+        pendingMove = null
+        sel.clear()
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                items.count { e ->
-                    val pth = joinPath(path, e.name)
-                    if (copy) Api.copy(source!!, pth, ds, dp) else Api.move(source!!, pth, ds, dp)
-                }
+            val ok = batch.execute {
+                if (copy) Api.copy(it.source, it.path, ds, dp) else Api.move(it.source, it.path, ds, dp)
             }
             val result = if (copy) R.string.file_ui_copied_count else R.string.file_ui_moved_count
-            toast(result, ok, items.size); reload()
+            toast(result, ok, batch.size)
+            afterBatch()
         }
     }
 
@@ -420,7 +429,7 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
                         SelAction(Icons.Outlined.Download, appString(R.string.file_ui_download)) { batchDownload() }
                         SelAction(Icons.Outlined.DriveFileMove, appString(R.string.file_ui_move)) { startMove(false) }
                         SelAction(Icons.Outlined.ContentCopy, appString(R.string.file_ui_copy)) { startMove(true) }
-                        SelAction(Icons.Outlined.Delete, appString(R.string.file_ui_delete), tint = MaterialTheme.colorScheme.error) { confirmDel = true }
+                        SelAction(Icons.Outlined.Delete, appString(R.string.file_ui_delete), tint = MaterialTheme.colorScheme.error) { pendingDelete = selectedBatch() }
                     }
                 }
             }
@@ -687,19 +696,23 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
 
     if (showTrash && source != null) TrashScreen(source!!, onClose = { showTrash = false }, onChanged = { reload() })
 
-    if (showMovePicker) FolderPickerDialog(
-        onPick = { s, p -> doMove(s, p) },
-        onDismiss = { showMovePicker = false })
+    pendingMove?.let { (batch, copy) ->
+        FolderPickerDialog(
+            onPick = { s, p -> doMove(batch, copy, s, p) },
+            onDismiss = { pendingMove = null })
+    }
 
 
     infoItem?.let { e -> InfoDialog(source!!, joinPath(path, e.name)) { infoItem = null } }
 
-    if (confirmDel) AlertDialog(onDismissRequest = { confirmDel = false },
-        containerColor = Fh.Card, shape = Fh.CardShape,
-        title = { Text(appQuantity(R.plurals.file_ui_trash_confirmation_count, sel.count)) },
-        text = { Text(appString(R.string.file_ui_trash_confirmation_help)) },
-        confirmButton = { TextButton(onClick = { confirmDel = false; batchDelete() }) { Text(appString(R.string.file_ui_delete)) } },
-        dismissButton = { TextButton(onClick = { confirmDel = false }) { Text(appString(R.string.action_cancel)) } })
+    pendingDelete?.let { batch ->
+        AlertDialog(onDismissRequest = { pendingDelete = null },
+            containerColor = Fh.Card, shape = Fh.CardShape,
+            title = { Text(appQuantity(R.plurals.file_ui_trash_confirmation_count, batch.size)) },
+            text = { Text(appString(R.string.file_ui_trash_confirmation_help)) },
+            confirmButton = { TextButton(onClick = { batchDelete(batch) }) { Text(appString(R.string.file_ui_delete)) } },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text(appString(R.string.action_cancel)) } })
+    }
 }
 
 private fun joinPath(path: String, name: String) = if (path.isEmpty()) name else "$path/$name"

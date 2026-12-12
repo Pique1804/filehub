@@ -113,6 +113,17 @@ func receiptCurrent(r uploadReceipt) bool {
 	return err == nil && st.Mode().IsRegular() && st.Size() == r.Size && st.ModTime().UnixNano() == r.Modified
 }
 
+func canReadUploadReceipt(account profileIdentity, saved uploadReceipt) bool {
+	if saved.Owner != account.username {
+		return false
+	}
+	if account.folders == nil {
+		return true
+	}
+	source, path := resolveAlias(saved.Source, saved.Path)
+	return account.folders.canWrite(source, path, false) && account.folders.visibleEntry(source, path)
+}
+
 func uploadReceiptHandler(staging string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -121,22 +132,15 @@ func uploadReceiptHandler(staging string) http.HandlerFunc {
 			http.Error(w, "GET only", http.StatusMethodNotAllowed)
 			return
 		}
-		u, _, ok := currentUser(req)
+		account, ok := requestProfile(req)
 		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		r, err := readUploadReceipt(staging, req.URL.Query().Get("id"))
-		if err != nil || r.Owner != u {
+		if err != nil || !canReadUploadReceipt(account, r) {
 			http.Error(w, "receipt not found", http.StatusNotFound)
 			return
-		}
-		if access := requestFolders(req.Context()); access != nil {
-			source, path := resolveAlias(r.Source, r.Path)
-			if !access.canWrite(source, path, false) || !access.visibleEntry(source, path) {
-				http.NotFound(w, req)
-				return
-			}
 		}
 		if !receiptCurrent(r) {
 			http.Error(w, "saved file changed or missing", http.StatusGone)
@@ -157,11 +161,11 @@ func finishTUSUpload(h tusd.HookEvent, staging string) (tusd.HTTPResponse, error
 		return tusd.HTTPResponse{}, fmt.Errorf("write access required")
 	}
 	md := h.Upload.MetaData
-	if md["fh_owner"] != "" && md["fh_owner"] != owner {
+	if md["fh_owner"] != owner || md["fh_scope_version"] != account.version {
 		return tusd.HTTPResponse{}, fmt.Errorf("upload owner mismatch")
 	}
 	if r, err := readUploadReceipt(staging, h.Upload.ID); err == nil {
-		if r.Owner != owner || !receiptCurrent(r) {
+		if !canReadUploadReceipt(account, r) || !receiptCurrent(r) {
 			return tusd.HTTPResponse{}, fmt.Errorf("saved file changed")
 		}
 		return receiptResponse(r), nil

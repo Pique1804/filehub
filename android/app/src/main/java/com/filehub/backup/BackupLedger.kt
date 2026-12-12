@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.security.MessageDigest
 
 /** Receipts for one exact local media revision on one Filehub account/target. */
-class BackupLedger(ctx: Context) : SQLiteOpenHelper(ctx, "backup_receipts.db", null, 4) {
+class BackupLedger(ctx: Context) : SQLiteOpenHelper(ctx, "backup_receipts.db", null, 4), java.io.Closeable {
     data class Receipt(
         val key: String, val size: Long, val modified: Long,
         val remotePath: String, val sha256: String, val verifiedAt: Long, val valid: Boolean = true,
@@ -47,8 +47,25 @@ class BackupLedger(ctx: Context) : SQLiteOpenHelper(ctx, "backup_receipts.db", n
     }
     @Synchronized fun due(scope: String,item: MediaScanner.Item): Boolean = readableDatabase.rawQuery(
         "SELECT next_try FROM upload_queue WHERE scope=? AND media_key=?",arrayOf(scope,item.backupKey)).use { !it.moveToFirst() || it.getLong(0)<=System.currentTimeMillis() }
-    @Synchronized fun nextRetry(scope: String): Long? = readableDatabase.rawQuery(
-        "SELECT min(next_try) FROM upload_queue WHERE scope=? AND state='retry'",arrayOf(scope)).use {if(it.moveToFirst()&&!it.isNull(0)) it.getLong(0) else null}
+    /** Retain the queue history for excluded albums, but only schedule currently scanned revisions. */
+    @Synchronized fun nextRetry(scope: String, scanned: List<MediaScanner.Item>): Long? {
+        if (scanned.isEmpty()) return null
+        val retries = mutableMapOf<String, Retry>()
+        readableDatabase.rawQuery(
+            "SELECT media_key,size,modified,next_try FROM upload_queue WHERE scope=? AND state='retry'",
+            arrayOf(scope)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                retries[cursor.getString(0)] = Retry(cursor.getLong(1), cursor.getLong(2), cursor.getLong(3))
+            }
+        }
+        if (retries.isEmpty()) return null
+        return scanned.asSequence().mapNotNull { item ->
+            retries[item.backupKey]?.takeIf { it.size == item.size && it.modified == item.modified }?.deadline
+        }.minOrNull()
+    }
+
+    private data class Retry(val size: Long, val modified: Long, val deadline: Long)
     @Synchronized fun resetRetries(scope: String) {writableDatabase.execSQL("UPDATE upload_queue SET next_try=0,attempts=0 WHERE scope=? AND state='retry'",arrayOf(scope))}
     @Synchronized fun invalidate(scope: String,key: String) {
         val db=writableDatabase;db.beginTransaction()

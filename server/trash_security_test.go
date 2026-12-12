@@ -191,6 +191,36 @@ func TestTrashRespectsPersonalFolder(t *testing.T) {
 	call(http.MethodPost, "restore", "1-3", writer, http.StatusNotFound)
 	call(http.MethodPost, "delete", "1-3", writer, http.StatusNotFound)
 	call(http.MethodPost, "restore", "1-4", writer, http.StatusConflict)
+	// No collision suffix fits NAME_MAX. A failed restore must still be retryable.
+	longName := strings.Repeat("a", 251) + ".txt"
+	busy := filepath.Join(personal, longName)
+	writeTestTrash(t, root, "1-5", "1-5", "People/writer/"+longName)
+	if err := os.WriteFile(busy, []byte("second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call(http.MethodPost, "restore", "1-5", writer, http.StatusConflict)
+	if data, err := os.ReadFile(busy); err != nil || string(data) != "second" {
+		t.Fatalf("restore changed the existing file: %q, %v", data, err)
+	}
+	if err := os.Rename(busy, filepath.Join(personal, "second.txt")); err != nil {
+		t.Fatal(err)
+	}
+	call(http.MethodPost, "restore", "1-5", writer, http.StatusOK)
+	if data, err := os.ReadFile(busy); err != nil || string(data) != "payload" {
+		t.Fatalf("retry failed: %q, %v", data, err)
+	}
+	if os.Geteuid() != 0 {
+		writeTestTrash(t, root, "1-6", "1-6", "People/writer/readonly.txt")
+		if err := os.Chmod(personal, 0500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(personal, 0700) })
+		call(http.MethodPost, "restore", "1-6", writer, http.StatusInternalServerError)
+		if err := os.Chmod(personal, 0700); err != nil {
+			t.Fatal(err)
+		}
+		call(http.MethodPost, "restore", "1-6", writer, http.StatusOK)
+	}
 	call(http.MethodPost, "restore", "1-1", writer, http.StatusOK)
 	if data, err := os.ReadFile(filepath.Join(personal, "restore.txt")); err != nil || string(data) != "payload" {
 		t.Fatalf("personal restore: %q (%v)", data, err)

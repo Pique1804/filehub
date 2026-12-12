@@ -22,7 +22,7 @@ import java.io.FileOutputStream
 import java.util.UUID
 
 /** Shared URIs are copied while permission is held; transfers survive closing the screen. */
-class ManualUploads(ctx: Context):SQLiteOpenHelper(ctx,"manual_uploads.db",null,1){
+class ManualUploads(ctx: Context):SQLiteOpenHelper(ctx,"manual_uploads.db",null,1), java.io.Closeable {
     override fun onCreate(db: SQLiteDatabase){db.execSQL("CREATE TABLE uploads(id TEXT PRIMARY KEY,account TEXT,source TEXT,folder TEXT,name TEXT,file TEXT,size INTEGER,modified INTEGER,state TEXT,error TEXT)")}
     override fun onUpgrade(db: SQLiteDatabase,oldVersion: Int,newVersion: Int)=Unit
     fun stage(ctx: Context,uri: Uri,name: String,source: String,folder: String){

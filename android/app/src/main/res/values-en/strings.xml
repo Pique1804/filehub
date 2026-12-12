@@ -118,7 +118,8 @@
     <string name="cleanup_excluded_local">Could not read on the phone — %1$d</string>
     <string name="cleanup_excluded_remote">Server copy missing or different — %1$d</string>
     <string name="cleanup_excluded_unconfirmed">Could not verify the server copy — %1$d</string>
-    <string name="cleanup_excluded_limit">Deferred because of the batch limit — %1$d</string>
+    <string name="cleanup_check_more">Check the next %1$d of %2$d remaining</string>
+    <string name="cleanup_selection_limit">You can select up to %1$d files at a time.</string>
     <string name="cleanup_kept_favorite">Kept on the phone: favorite</string>
     <string name="cleanup_kept_unknown">Kept on the phone: favorite status unavailable</string>
     <string name="cleanup_kept_recent">Kept on the phone: recent file</string>

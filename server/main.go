@@ -234,25 +234,26 @@ func handleDownload(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 }
 
-// handleUpload streams the request body into <source>/<path>/<X-Filename>.
-// uniqueDest returns dest if free, else dest with " (N)" inserted before the
-// extension until a non-existing name is found — so an upload never overwrites
-// a different existing file.
-func uniqueDest(dest string) string {
-	if _, err := os.Stat(dest); os.IsNotExist(err) {
-		return dest
-	}
+// uniqueDest proposes an unused restore name. The final rename still has to
+// enforce no-replace because other clients can create the name concurrently.
+func uniqueDest(dest string) (string, error) {
 	ext := filepath.Ext(dest)
 	base := strings.TrimSuffix(dest, ext)
-	for i := 1; i < 10000; i++ {
-		cand := fmt.Sprintf("%s (%d)%s", base, i, ext)
-		if _, err := os.Stat(cand); os.IsNotExist(err) {
-			return cand
+	for i := 0; i < 10000; i++ {
+		candidate := dest
+		if i > 0 {
+			candidate = fmt.Sprintf("%s (%d)%s", base, i, ext)
+		}
+		if _, err := os.Lstat(candidate); os.IsNotExist(err) {
+			return candidate, nil
+		} else if err != nil {
+			return "", err
 		}
 	}
-	return dest
+	return "", os.ErrExist
 }
 
+// handleUpload streams the request body into <source>/<path>/<X-Filename>.
 func handleUpload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)

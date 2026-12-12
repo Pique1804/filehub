@@ -1,10 +1,10 @@
 {
-  "version": "1.40.28",
-  "androidVersion": "1.40.28",
-  "releaseDate": "2026-12-08",
+  "version": "1.40.29",
+  "androidVersion": "1.40.29",
+  "releaseDate": "2026-12-12",
   "changes": [
-    "Keep login rate limiting bounded without blocking new clients",
-    "Fix OCR queue database concurrency and clean up references after trash is purged",
-    "Keep the Android photo viewer open while loading the next page"
+    "Preserve source changes during cross-volume moves and keep failed trash restores retryable",
+    "Verify web uploads, retry publication after quota recovery and refresh the photo timeline",
+    "Keep Android batch actions tied to the selected files and improve backup retries and cleanup"
   ]
 }

@@ -19,7 +19,7 @@
   import { openGallery } from './gallery.js';
   import { createUploadManager } from './upload-manager.js';
   import { operationSkipReason, readClipboardFiles, readDroppedTree } from './file-operations.js';
-  import { mergePhotoTimelinePage, photoGridScales, photoKey } from './media-utils.js';
+  import { refreshPhotoTimeline, photoGridScales, photoKey } from './media-utils.js';
   import { formats, languageStorageKey, readLanguage, resolveLocale, saveLanguage, translator } from './i18n.js';
 
   import { preferences } from './preferences.js';
@@ -282,7 +282,7 @@
   const visibleMemories = $derived(photoMemories.filter(photo => !hiddenByTrash(photo)));
   let submittedPhotoQuery = '', photoSearchIntent = $state(null);
   let photoSearchField, mapTrigger;
-  let photoRequest = 0;
+  let photoRequest = $state(0);
   let photoPageController;
   function nextPhotoRequest() {
     const controller = photoPageController;
@@ -523,25 +523,19 @@
         if (!tokenResponse.ok || controller.signal.aborted) return;
         const {token} = await tokenResponse.json();
         if (!token || controller.signal.aborted) return;
-        if (!photoTimelineToken) {
-          photoTimelineToken = token;
-          return;
-        }
         if (token === photoTimelineToken) return;
-        const params = new URLSearchParams({source:scopeSource, path:scopePath, limit:'240'});
-        const response = await fetch('/api/photos?' + params, {signal:controller.signal, cache:'no-store'});
-        if (!response.ok || controller.signal.aborted || watchedRequest !== photoRequest) return;
-        const data = await response.json();
-        if (controller.signal.aborted || watchedRequest !== photoRequest || gallery || photoSelectionMode) return;
-        const page = data.photos || [];
-        photoTimelineToken = data.token || token;
-        const hadOnlyFirstPage = photos.length <= page.length;
-        photos = mergePhotoTimelinePage(photos, page);
-        photoTotal = data.total ?? photos.length;
-        if (hadOnlyFirstPage) {
-          photoCursor = data.nextCursor || '';
-          photosMore = !!photoCursor;
-        }
+        if (photosLoadingMore || photoPageController || watchedRequest !== photoRequest) return;
+        const previous = photos;
+        const data = await refreshPhotoTimeline({source:scopeSource, path:scopePath, token,
+          loaded:previous.length, total:photoTotal, signal:controller.signal});
+        if (controller.signal.aborted || watchedRequest !== photoRequest || gallery || photoSelectionMode ||
+            photos !== previous || photosLoadingMore || photoPageController) return;
+        photos = data.photos;
+        photoTotal = data.total;
+        photoCursor = data.nextCursor;
+        photosMore = !!photoCursor;
+        photoPageError = '';
+        photoTimelineToken = token;
       } catch {
         // Silent refresh retries on the next interval or tab focus.
       } finally {
@@ -1365,6 +1359,7 @@
     try {
       const q=new URLSearchParams({source:route.source||'',path:route.path||'',limit:'240'});
       if(!first && photoCursor)q.set('after',photoCursor);
+      if(!first && !search && !activeAlbum && photoTimelineToken)q.set('snapshot',photoTimelineToken);
       if (search) {
         q.set('q', submittedPhotoQuery);
         q.set('mode', 'auto');
@@ -2235,6 +2230,8 @@
                 </small>
                 {#if u.error}<small class="upload-error-detail">{
                   u.error.includes('ERR_FILEHUB_LOCAL_READ') ? t('uploadReadFailed')
+                    : u.error.includes('ERR_FILEHUB_NOT_PUBLISHED') ? t('uploadNotPublished')
+                    : u.quotaError ? t('profileQuotaFull')
                     : u.error.includes('ERR_UNEXPECTED_EOF') ? t('uploadInterrupted') : u.error}</small>{/if}
               </span>
               {#if u.started && !u.directory && !u.error}

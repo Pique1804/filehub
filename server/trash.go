@@ -7,6 +7,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -201,7 +202,11 @@ func handleTrashRestore(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad path", http.StatusBadRequest)
 		return
 	}
-	dest = uniqueDest(dest) // never clobber a file that took the old name back
+	dest, err = uniqueDest(dest)
+	if err != nil {
+		http.Error(w, "no available restore name", http.StatusConflict)
+		return
+	}
 	if !realInside(root, dest) {
 		http.Error(w, "bad path", http.StatusBadRequest)
 		return
@@ -226,21 +231,25 @@ func handleTrashRestore(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		account, err := quotaAccount(r.Context())
-		if err == nil && account.personalLimit() > 0 {
+		account, quotaErr := quotaAccount(r.Context())
+		if quotaErr == nil && account.personalLimit() > 0 {
 			var size int64
-			size, err = quotaTreeBytes(r.Context(), d.root, id)
-			if err == nil {
-				err = checkQuotaGrowth(r.Context(), account, size, "")
+			size, quotaErr = quotaTreeBytes(r.Context(), d.root, id)
+			if quotaErr == nil {
+				quotaErr = checkQuotaGrowth(r.Context(), account, size, "")
 			} else {
-				err = errQuotaUnavailable
+				quotaErr = errQuotaUnavailable
 			}
 		}
-		if writeQuotaError(w, err) {
+		if writeQuotaError(w, quotaErr) {
 			return
 		}
 		err = d.moveToParent(parent, id, filepath.Base(dest))
 		rollback = func() error { return d.moveFromParent(parent, filepath.Base(dest), id) }
+	}
+	if errors.Is(err, os.ErrExist) {
+		http.Error(w, "restore destination already exists", http.StatusConflict)
+		return
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
