@@ -114,6 +114,9 @@ object Net {
     internal fun captureSession(): kotlin.coroutines.CoroutineContext? =
         active?.let { pinnedSession.asContextElement(it) }
 
+    internal fun captureProfileSession(): kotlin.coroutines.CoroutineContext? =
+        (pinnedSession.get() ?: active)?.let { pinnedSession.asContextElement(it) }
+
     internal fun activeEndpoint(): Pair<String, OkHttpClient> = checkNotNull(active).let {
         it.account.base to it.client
     }

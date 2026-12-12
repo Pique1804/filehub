@@ -38,15 +38,11 @@ class LocalMediaStats(app:Application):AndroidViewModel(app) {
                 dirty=false
                 val scanInput=input
                 val scope=p.backupScope();val albums=p.selectedAlbums
-                val result=withContext(Dispatchers.IO) {
-                    runCatching {
-                        val items=MediaScanner.scan(app,albums,chronological=false)
-                        val ledger=BackupLedger(app)
-                        val backed=try {val records=ledger.all(scope);items.count {BackupLedger.matches(records[it.backupKey],it)}} finally {ledger.close()}
-                        items.size to backed
-                    }.getOrDefault(-1 to -1)
-                }
-                if(input==scanInput && p.backupScope()==scope && p.selectedAlbums==albums)counts.value=result else dirty=true
+                val result = DeviceReports.measure(app, scope, albums)
+                if(input==scanInput && p.backupScope()==scope && p.selectedAlbums==albums) {
+                    counts.value = result.total to result.confirmed
+                    if (p.deviceReports) DeviceReports.report(app, scope, albums, result)
+                } else dirty=true
                 if(!visible)break
             }
         }

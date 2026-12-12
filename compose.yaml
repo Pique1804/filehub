@@ -1,6 +1,6 @@
 services:
   filehub:
-    image: filehub-local:${FILEHUB_IMAGE_TAG:-1.40.29}
+    image: filehub-local:${FILEHUB_IMAGE_TAG:-1.40.30}
     build:
       context: ./server/distribution/compose
       additional_contexts:

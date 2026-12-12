@@ -1,10 +1,11 @@
 {
-  "version": "1.40.29",
-  "androidVersion": "1.40.29",
+  "version": "1.40.30",
+  "androidVersion": "1.40.30",
   "releaseDate": "2026-12-12",
   "changes": [
-    "Preserve source changes during cross-volume moves and keep failed trash restores retryable",
-    "Verify web uploads, retry publication after quota recovery and refresh the photo timeline",
-    "Keep Android batch actions tied to the selected files and improve backup retries and cleanup"
+    "Show device sync status and distinguish server receipts from second-copy checks",
+    "Pin folders on Android for offline use and refresh them over Wi-Fi",
+    "Save private smart albums by date, location, media type and path",
+    "Improve file navigation, upload controls, dark mode and backup visibility on web and Android"
   ]
 }

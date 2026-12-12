@@ -21,8 +21,18 @@ var backupSnapshotName = regexp.MustCompile(`^snapshot-[0-9]{8}T[0-9]{12}Z$`)
 var backupInstanceName = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var backupProofSlots = make(chan struct{}, 2)
 
-func (b *managedBackup) health(w http.ResponseWriter, _ *http.Request) {
+func (b *managedBackup) health(w http.ResponseWriter, r *http.Request) {
 	status := legacyBackupHealth()
+	if acct, ok := requestProfile(r); !ok || acct.role != "admin" || acct.folders != nil {
+		// The cleanup UI needs freshness, never server-wide counts, paths or logs.
+		safe := make(map[string]any)
+		for _, k := range []string{"state", "completed", "lastSuccessfulCompleted", "checksumVerified", "ageHours", "stale"} {
+			if v, present := status[k]; present {
+				safe[k] = v
+			}
+		}
+		status = safe
+	}
 	b.mu.Lock()
 	state := b.current
 	b.mu.Unlock()

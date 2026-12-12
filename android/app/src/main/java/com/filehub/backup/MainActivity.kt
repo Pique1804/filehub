@@ -137,6 +137,28 @@ fun MainScaffold(prefs: Prefs, openDownloads: MutableState<Boolean>, onLogout: (
     val updates: AppUpdateModel = viewModel()
     val update by updates.state.collectAsState()
     var tab by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(prefs.accountScope()) { OfflineFolders.restore(ctx) }
+    val local: LocalMediaStats = viewModel(key = "local:${prefs.accountScope()}")
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, local) {
+        val storage = ctx.getSharedPreferences("filehub", Context.MODE_PRIVATE)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key in setOf("auto", "selectedAlbums", "folder", "source") && prefs.isConfigured()) {
+                local.refresh(force = true)
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            local.visible(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            if (event == Lifecycle.Event.ON_RESUME) local.refresh(force = true)
+        }
+        storage.registerOnSharedPreferenceChangeListener(listener)
+        lifecycle.addObserver(observer)
+        onDispose {
+            storage.unregisterOnSharedPreferenceChangeListener(listener)
+            lifecycle.removeObserver(observer)
+            local.visible(false)
+        }
+    }
     val showDownloads = { openDownloads.value = true }
     val screenStates = rememberSaveableStateHolder()
     // Auto-check for a new app version on launch (the manual Settings check was easy
@@ -150,7 +172,7 @@ fun MainScaffold(prefs: Prefs, openDownloads: MutableState<Boolean>, onLogout: (
         }
     }
     BackHandler(enabled = tab != 0) { tab = 0 }
-    val destinations = listOf(appString(R.string.nav_photos) to Icons.Outlined.PhotoLibrary, appString(R.string.nav_files) to Icons.Outlined.Folder, appString(R.string.nav_settings) to Icons.Outlined.Settings, appString(R.string.video_library_nav) to Icons.Rounded.PlayCircle)
+    val destinations = listOf(appString(R.string.nav_photos) to Icons.Outlined.PhotoLibrary, appString(R.string.nav_files) to Icons.Outlined.Folder, appString(R.string.video_library_nav) to Icons.Rounded.PlayCircle, appString(R.string.nav_settings) to Icons.Outlined.Settings)
     val wide = LocalConfiguration.current.screenWidthDp >= 720
     Row(Modifier.fillMaxSize().background(Fh.Bg)) {
         if (wide) {
@@ -170,7 +192,7 @@ fun MainScaffold(prefs: Prefs, openDownloads: MutableState<Boolean>, onLogout: (
                     when (tab) {
                         0 -> PhotosScreen()
                         1 -> FilesScreen(onOpenDownloads = showDownloads)
-                        3 -> VideosScreen(onOpenDownloads = showDownloads)
+                        2 -> VideosScreen(onOpenDownloads = showDownloads)
                         else -> SettingsScreen(prefs, onLogout, updates::offer)
                     }
                 }

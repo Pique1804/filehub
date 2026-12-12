@@ -1,4 +1,7 @@
 <script>
+  import { fileView, originalBackupStatus } from './ui-state.js';
+  import UploadDialog from './UploadDialog.svelte';
+  import SmartAlbumDialog from './SmartAlbumDialog.svelte';
   import { onDestroy, tick, untrack } from 'svelte';
   import TextDocument from './TextDocument.svelte';
   import Icon from './Icon.svelte';
@@ -42,13 +45,13 @@
     language = event.currentTarget.value;
     saveLanguage(language);
   }
-  let view = $state(preferences.getItem('fh_view') || 'grid');
+  let view = $state(preferences.getItem('fh_view') || 'auto');
   const savedPhotoGridSize = preferences.getItem('fh_photo_grid');
-  let photoGridSize = $state(Object.hasOwn(photoGridScales, savedPhotoGridSize) ? savedPhotoGridSize : 'compact');
+  let photoGridSize = $state(Object.hasOwn(photoGridScales, savedPhotoGridSize) ? savedPhotoGridSize : 'medium');
   let viewportWidth = $state(window.innerWidth);
   const desktopPhotoGrid = $derived(viewportWidth > 760);
   let selectionMode = $state(preferences.getItem('fh_sel') === '1');
-  const settingsSections = {interface:'settingsInterface', files:'files', account:'settingsAccount', server:'settingsServer'};
+  const settingsSections = {interface:'settingsInterface', files:'files', devices:'myDevices', account:'settingsAccount', server:'settingsServer'};
   const settingsSectionFromHash = () => {
     const match = /^#\/settings\/([^/]+)$/.exec(location.hash);
     return match && Object.hasOwn(settingsSections, match[1]) ? match[1] : null;
@@ -228,7 +231,7 @@
     settingsSection = section;
   }
   function openSettings() {
-    if (!settingsOpen) selectSettingsSection('interface');
+    if (!settingsOpen || settingsSection === 'devices') selectSettingsSection('interface');
   }
   function closeSettings() {
     const depth = history.state?.filehubSettings?.depth;
@@ -275,6 +278,8 @@
   let placesOpen = $state(false), photoTotal = $state(0), photosMore = $state(false), photosLoadingMore = $state(false), photoPageError = $state('');
   let gallery = null, galleryController, galleryRequest = 0, uploadManager = null;
   let photoCursor = '', photoTimelineToken = '';
+  let smartAlbums = $state([]), smartEditor = $state(null), smartError = $state(false);
+  let albumsController;
   let albums = $state([]), activeAlbum = $state(null), albumPicker = $state(false), albumName = $state(''), albumError = $state(''), albumBusy = $state(false);
   let albumEntries = $state([]);
   let backupHealth = $state(null), photoQuery = $state('');
@@ -290,9 +295,10 @@
     controller?.abort();
     return ++photoRequest;
   }
-  const backupVerified = $derived(backupHealth?.state === 'ok' && backupHealth?.stale === false);
-  const backupDate = $derived(backupHealth?.lastSuccessfulCompleted || backupHealth?.completed || 0);
-  const backupLabel = $derived(t(backupVerified ? 'verifiedOriginalBackup' : backupHealth?.state === 'running' ? 'checkingOriginalBackup' : backupHealth?.stale ? 'staleOriginalBackup' : 'unverifiedOriginalBackup'));
+  const backupStatus = $derived(originalBackupStatus(backupHealth));
+  const backupVerified = $derived(backupStatus === 'verifiedOriginalBackup');
+  const backupDate = $derived(backupHealth?.lastSuccessfulCompleted || (backupHealth?.state === 'ok' ? backupHealth?.completed : 0));
+  const backupLabel = $derived(t(backupStatus));
   const fileDragType = 'application/x-filehub-drag';
   let draggedItems = $state(null);
   let fileClipboard = null, filePasteTimer;
@@ -317,6 +323,7 @@
       .filter(entry => !hiddenByTrash(entry)) : []);
   let recentEntries = $derived(sortEntries(recents.filter(entry => !hiddenByTrash(entry)).slice(0, 8), recentSort));
   const visibleResults = $derived(results.filter(entry => !hiddenByTrash(entry)));
+  const currentView = $derived(fileView(view, searchVisible ? visibleResults : route.source ? folderEntries : recentEntries, resultThumbnailKind));
   const visibleSemanticPhotos = $derived(semanticPhotos.filter(entry => !hiddenByTrash(entry)));
   let selCount = $derived(folderEntries.filter(isSelected).length);
 
@@ -371,6 +378,8 @@
   }
   $effect(() => {
     const onHash = () => {
+      uploadDialog = false;
+      smartEditor = null;
       const nextSection = settingsSectionFromHash();
       const wasSettings = settingsOpen;
       const wasTrash = trashOpen;
@@ -925,7 +934,7 @@
 
   function filesActive() {
     return currentUser && !needLogin && !photosOpen && !placesOpen && !videosOpen && !settingsOpen && !trashOpen &&
-      !previewOpen && !textDoc && !moveOpen;
+      !previewOpen && !textDoc && !moveOpen && !uploadDialog;
   }
 
   function snapshotEntries(items) {
@@ -1092,7 +1101,7 @@
 
   // uploads (TUS)
   function uploadFiles(fileset, target = route, rejectedEntries = 0){
-    if(!target.source || !canWrite || !currentUser) return;
+    if(!target.source || !canWritePath(target.source,target.path) || !currentUser) return;
     const account=location.origin+'|'+currentUser;
     if(uploadManager?.account !== account) {
       uploadManager?.destroy();
@@ -1174,20 +1183,20 @@
     else uploadManager?.remove(item.id);
   }
 
-  onDestroy(() => {resetTrashQueue();uploadSession++;moveTreeController?.abort();quotaRequest?.abort();uploadManager?.destroy();galleryController?.abort();gallery?.destroy();});
+  onDestroy(() => {albumsController?.abort();resetTrashQueue();uploadSession++;moveTreeController?.abort();quotaRequest?.abort();uploadManager?.destroy();galleryController?.abort();gallery?.destroy();});
   let dragDepth=0;
   function onDragEnter(event) {
     if (!event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
     dragDepth++;
-    if (route.source && canWrite && !trashOpen) dragOver = true;
+    if (route.source && canWrite && filesActive()) dragOver = true;
   }
   function onDragLeave(e){ e.preventDefault(); if(--dragDepth<=0){ dragDepth=0; dragOver=false; } }
   async function onDrop(event) {
     event.preventDefault();
     dragDepth = 0;
     dragOver = false;
-    if (!route.source || !canWrite || !currentUser || trashOpen || !event.dataTransfer?.types.includes('Files')) return;
+    if (!route.source || !canWrite || !filesActive() || !event.dataTransfer?.types.includes('Files')) return;
     const target = {...route}, session = uploadSession;
     const {files, emptyDirectories, rejected} = await readDroppedTree(event.dataTransfer);
     if (session !== uploadSession) return;
@@ -1312,7 +1321,10 @@
   }
 
   $effect(() => {
-    if (!photosOpen || needLogin) clearPhotoSelection();
+    if (!photosOpen || needLogin) {
+      smartEditor = null;
+      clearPhotoSelection();
+    }
   });
 
   async function openPhotos(){
@@ -1340,6 +1352,7 @@
   }
   async function togglePhotoPanel(panel) {
     photoPanel = photoPanel === panel ? '' : panel;
+    if (photoPanel === 'albums') void loadAlbums();
     if (photoPanel === 'search') {
       await tick();
       photoSearchField?.focus();
@@ -1370,7 +1383,15 @@
       const autoVisual = first && search && !quoted && visualState?.enabled !== false;
       const fetchPage = (endpoint, params=q) => fetch(endpoint + params, {signal:controller.signal});
       let data;
-      if (visual || autoVisual) {
+      if (activeAlbum?.smart) {
+        const offset = first ? 0 : Number(photoCursor);
+        const params = new URLSearchParams({id:activeAlbum.id, offset, limit:'240'});
+        const response = await fetchPage('/api/smart-albums/photos?', params);
+        if (!response.ok) throw new Error(t('albumOpenFailed'));
+        data = await response.json();
+        data.nextCursor = data.hasMore && data.photos?.length ? String(offset + data.photos.length) : '';
+        data.total ??= data.count;
+      } else if (visual || autoVisual) {
         const params = new URLSearchParams(q);
         params.set('mode', autoVisual ? 'auto' : 'visual');
         params.set('k', '60');
@@ -1426,9 +1447,27 @@
     return {destroy(){node.removeEventListener('keydown',onKey);previous?.focus();}};
   }
   async function loadAlbums(){
-    albumError='';
-    try { const r=await fetch('/api/albums/list'); if(!r.ok) throw new Error(t('albumLoadFailed')); albums=(await r.json()).albums || []; }
-    catch(e){ albumError=e.message; }
+    albumsController?.abort();
+    albumsController = new AbortController();
+    const {signal} = albumsController;
+    albumError = '';
+    smartError = false;
+    async function list(smart) {
+      try {
+        const r = await fetch(smart ? '/api/smart-albums' : '/api/albums/list', {signal,cache:'no-store'});
+        if (!r.ok) throw new Error();
+        const items = (await r.json()).albums || [];
+        if (signal.aborted) return;
+        if (smart) smartAlbums = items.map(album => ({...album, smart:true}));
+        else albums = items;
+      } catch {
+        if (signal.aborted) return;
+        if (smart) smartError = true;
+        else albumError = t('albumLoadFailed');
+      }
+    }
+    void list(true);
+    await list(false);
   }
   async function loadBackupHealth(){
     backupHealth=null;
@@ -1442,6 +1481,7 @@
     await loadAlbumPhotos(album, request);
   }
   async function loadAlbumPhotos(album, request) {
+    if (album.smart) return loadPhotoPage(true);
     try { const r=await fetch('/api/albums/photos?id='+enc(album.id)); if(!r.ok) throw new Error(t('albumOpenFailed')); const data=await r.json(); if(request===photoRequest && photosOpen){photos=data.photos || [];photoTotal=photos.length;} }
     catch(e){ if(request===photoRequest && photosOpen) error=e.message; } finally { if(request===photoRequest) photosLoading=false; }
   }
@@ -1536,13 +1576,13 @@
   }
   async function changeAlbumLink(revoke) {
     const album = activeAlbum;
-    if (!album || albumBusy) return;
+    if (!album || album.smart || albumBusy) return;
     albumBusy = true;
     try {
       const action = revoke ? 'revoke-link' : 'share';
       const response = await apiPost('/api/albums/' + action + '?id=' + enc(album.id));
       const data = await response.json();
-      if (activeAlbum?.id === album.id) activeAlbum = {...activeAlbum, shareActive: !revoke};
+      if (!activeAlbum?.smart && activeAlbum?.id === album.id) activeAlbum = {...activeAlbum, shareActive: !revoke};
       await loadAlbums();
       if (revoke) showToast(t('albumLinkRevoked'));
       else await copySharedURL(location.origin + data.url);
@@ -1601,7 +1641,19 @@
     }
   }
 
-  let fileInput = $state(), folderInput = $state();
+  let fileInput = $state(), folderInput = $state(), uploadDialog = $state(false);
+  let uploadTarget = null;
+  function chooseUpload(target, directory) {
+    uploadTarget = target;
+    uploadDialog = false;
+    (directory ? folderInput : fileInput).click();
+  }
+  function pickedFiles(event) {
+    const input = event.currentTarget;
+    if (input.files.length) uploadFiles(input.files, uploadTarget || route);
+    input.value = '';
+    uploadTarget = null;
+  }
   $effect(() => {
     if (!needLogin) return;
     if (currentUser) untrack(leaveTrash);
@@ -1609,7 +1661,11 @@
     previewOpen = davOpen = usersOpen = serverBackupsOpen = partialUploadsOpen = false;
     previewItem = previewText = textDoc = passwordForm = null;
     uploadShareTarget = null;
-    sharesOpen = albumPicker = infoOpen = false;
+    sharesOpen = albumPicker = infoOpen = uploadDialog = false;
+    uploadTarget = smartEditor = activeAlbum = null;
+    albumsController?.abort();
+    albums = [];
+    smartAlbums = [];
   });
   fetch('/api/auth').then(r=>r.json()).then(d=>{ if(d.authed){ currentUser=d.username; setProfileSession(d); measurePing(); } else needLogin=true; }).catch(()=>{});
   $effect(() => {
@@ -1620,7 +1676,7 @@
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} oncopy={clearFileClipboard} onblur={clearFileClipboard} onpaste={pasteFiles} ondragend={() => draggedItems = null} onlanguagechange={() => browserLanguages = [...navigator.languages]} onstorage={(event)=>{preferences.storageChanged(event.key);if(event.key === null || event.key === languageStorageKey) language = readLanguage();}} onkeydown={(e)=>{
-  if (e.defaultPrevented) return;
+  if (e.defaultPrevented || smartEditor || uploadDialog) return;
   if (passwordForm) {
     if (e.key === 'Escape' && !passwordBusy) passwordForm = null;
     return;
@@ -1639,7 +1695,7 @@
 <svelte:body ondragenter={onDragEnter} ondragover={(e)=>e.preventDefault()} ondragleave={onDragLeave} ondrop={onDrop} />
 
 {#snippet fileEntries(items, label, directory, sort, onSort)}
-  <FileEntries results={items} {label} {directory} {view} {t} {fmtSize} {fmtDate} {extInfo} {parentDir}
+  <FileEntries results={items} {label} {directory} view={currentView} {t} {fmtSize} {fmtDate} {extInfo} {parentDir}
     resultKey={searchResultKey} thumbnailKind={resultThumbnailKind} {sort} {onSort}
     dragging={Boolean(draggedItems)} canDrag={item => !moveOpen && canWritePath(item.source, item.path)}
     onDragStart={(event, item) => startFileDrag(event, item, directory)} canDrop={canDropFiles} onDrop={dropFileSelection}
@@ -1663,11 +1719,12 @@
     <div class="wordmark big">File<span>hub</span></div><h1 class="login-title">{t('loginHeading')}</h1><p class="login-description">{t('loginDescription')}</p>
     {@render languageSelect()}
     {#if loginErr}<div class="lerr" role="alert">{t(loginErr)}</div>{/if}
-    <input type="text" name="username" aria-label={t('username')} placeholder={t('username')} autocomplete="username"
+    <label for="login-user">{t('username')}</label>
+    <input type="text" name="username" aria-label={t('username')} id="login-user" autocomplete="username"
       autocapitalize="none" autocorrect="off" spellcheck="false" required />
+    <label for="login-password">{t('password')}</label>
     <div class="login-password">
-      <input type={showLoginPassword ? 'text' : 'password'} name="password" aria-label={t('password')}
-        placeholder={t('password')} autocomplete="current-password" autocapitalize="none" spellcheck="false" required />
+      <input type={showLoginPassword ? 'text' : 'password'} name="password" aria-label={t('password')} id="login-password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required />
       <button type="button" onclick={() => showLoginPassword = !showLoginPassword}>
         {t(showLoginPassword ? 'hidePassword' : 'showPassword')}
       </button>
@@ -1911,13 +1968,13 @@
 <div class="app">
   <aside class="sidebar">
     <div class="wordmark side">File<span>hub</span><small>{t('personalSpace')}</small></div>
-    <button class="snav" class:on={!settingsOpen && !trashOpen && !route.source && !photosOpen && !placesOpen && !videosOpen && !searchMode} onclick={()=>go(null)}>
-      <Icon name="folder"/>
-      <span>{t('files')}</span>
-    </button>
     <button class="snav" class:on={photosOpen && !settingsOpen && !trashOpen} onclick={() => placesOpen && !settingsOpen && !trashOpen ? closePlaces() : openPhotos()}>
       <Icon name="photos"/>
       <span>{t('photos')}</span>
+    </button>
+    <button class="snav" class:on={!settingsOpen && !trashOpen && !photosOpen && !placesOpen && !videosOpen} onclick={()=>go(null)}>
+      <Icon name="folder"/>
+      <span>{t('files')}</span>
     </button>
     <button class="snav" class:on={videosOpen && !settingsOpen && !trashOpen} onclick={openVideos}><Icon name="play"/><span>{t('videoNav')}</span></button>
     {#if canUseTrash}
@@ -1926,15 +1983,10 @@
         <Icon name="delete"/><span>{t('trash')}</span>
       </button>
     {/if}
-    <button class="snav" class:on={settingsOpen} type="button" onclick={openSettings} aria-current={settingsOpen ? 'page' : undefined}><Icon name="settings"/><span>{t('settings')}</span></button>
-    {#if androidDownloadAvailable}
-      <a class="snav android-download" href={androidDownloadUrl} download="filehub.apk"
-        title={t('downloadAndroidApp')} aria-label={t('downloadAndroidApp')}>
-        <Icon name="download"/>
-        <span class="android-download-full">{t('downloadApp')}</span>
-        <span class="android-download-short">Android</span>
-      </a>
-    {/if}
+    <button class="snav devices-nav" class:on={settingsSection==='devices'} type="button" onclick={()=>selectSettingsSection('devices')}
+      aria-current={settingsSection==='devices' ? 'page' : undefined}><Icon name="storage"/><span>{t('myDevices')}</span></button>
+    <button class="snav" class:on={settingsOpen && (viewportWidth<=760 || settingsSection!=='devices')} type="button" onclick={openSettings}
+      aria-current={settingsOpen && (viewportWidth<=760 || settingsSection!=='devices') ? 'page' : undefined}><Icon name="settings"/><span>{t('settings')}</span></button>
 
     <div class="slabel">{t('storageHeading')}</div>
     <div class="sdisks">
@@ -1949,6 +2001,11 @@
           {/if}
         </button>
       {/each}
+      {#if viewportWidth > 760 && isAdmin && (route.source || diskList.length)}
+        <button type="button" class="snav disk-report" onclick={()=>showStorageUsage(route.source, route.path)}>
+          <Icon name="info" size={20}/><span>{t('storageUsage')}</span>
+        </button>
+      {/if}
     </div>
 
     <div class="fl"></div>
@@ -1985,7 +2042,8 @@
       </div>
     {/if}
     {#if settingsOpen && currentUser}
-      <SettingsPage {t} {currentUser} {currentRole} {language} bind:theme bind:view bind:clickMode bind:selectionMode
+      <SettingsPage {t} {locale} {format} {androidDownloadAvailable} {androidDownloadUrl}
+        editingServer={serverBackupsOpen || partialUploadsOpen} {currentUser} {currentRole} {language} bind:theme bind:view bind:clickMode bind:selectionMode
         section={settingsSection} sections={settingsSections} onsection={selectSettingsSection}
         onlanguagechange={changeLanguage} onclose={closeSettings} accountActions={accountSettings} serverActions={serverSettings} />
     {:else if trashOpen && canUseTrash}
@@ -1995,6 +2053,11 @@
     {:else if videosOpen}
       <VideoLibrary sources={diskList} {t} />
     {:else if photosOpen}
+      {#if smartEditor}
+        <SmartAlbumDialog {t} {format} {photoThumb} album={smartEditor} close={()=>smartEditor=null}
+          saved={album=>{smartEditor=null;void loadAlbums();void openAlbum(album);}}
+          removed={()=>{smartEditor=null;void openPhotos();}}/>
+      {/if}
       <div class="content photos-wrap" class:map-covered={placesOpen} inert={placesOpen}>
         <div class="phead">
           <div class="photo-heading">
@@ -2008,12 +2071,19 @@
               {/if}
             </div>
           </div>
+          {#if activeAlbum?.smart}
+            <div class="smart-tools">
+              <button type="button" class="ghost" onclick={openPhotos}><Icon name="back" size={18}/>{t('allPhotos')}</button>
+              <button type="button" class="ghost" onclick={()=>smartEditor=activeAlbum}><Icon name="rename" size={18}/>{t('smartEdit')}</button>
+            </div>
+          {:else}
           <form class="photo-search searchbox" class:expanded={photoPanel==='search'} onsubmit={(e)=>{e.preventDefault();void searchPhotos();}}>
             <Icon name="search" size={20}/><input aria-label={t('photoSearchLabel')} bind:this={photoSearchField} bind:value={photoQuery} placeholder={t('photoSearchPlaceholder')} minlength="2"/><button type="submit" class="round" aria-label={t('find')}><Icon name="next" size={20}/></button>
             {#if photoQuery}<button type="button" class="round" aria-label={t('clearSearch')} onclick={()=>{photoQuery='';void searchPhotos();}}><Icon name="close" size={18}/></button>{/if}
           </form>
+          {/if}
           <div class="photo-actions">
-            {#if activeAlbum && canShare && currentRole !== 'viewer'}
+            {#if activeAlbum && !activeAlbum.smart && canShare && currentRole !== 'viewer'}
               <button type="button" class="photo-tool" disabled={albumBusy} title={t('shareLink')} aria-label={t('shareLink')} onclick={()=>changeAlbumLink(false)}><Icon name="link" size={20}/></button>
               {#if activeAlbum.shareActive}
                 <button type="button" class="ghost sm" disabled={albumBusy} onclick={()=>changeAlbumLink(true)}>{t('revokeAlbumLink')}</button>
@@ -2030,9 +2100,10 @@
                 </select>
               </label>
             {/if}
-            <button type="button" class="photo-tool photo-search-trigger" aria-label={t('photoSearchLabel')} aria-expanded={photoPanel==='search'} onclick={()=>togglePhotoPanel('search')}><Icon name={photoPanel==='search' ? 'close' : 'search'} size={20}/></button>
-            <button type="button" class="photo-tool" aria-label={t('albums')} aria-expanded={photoPanel==='albums'} onclick={()=>togglePhotoPanel('albums')}><Icon name="folder" size={20}/></button>
-            <button type="button" class="photo-tool" bind:this={mapTrigger} aria-label={t('places')} onclick={openPlaces}><Icon name="map" size={20}/></button>
+            {#if !activeAlbum?.smart}<button type="button" class="photo-tool photo-search-trigger" aria-label={t('photoSearchLabel')} aria-expanded={photoPanel==='search'} onclick={()=>togglePhotoPanel('search')}><Icon name={photoPanel==='search' ? 'close' : 'search'} size={20}/></button>
+            {/if}
+            <button type="button" class="photo-tool named" aria-label={t('albums')} aria-expanded={photoPanel==='albums'} onclick={()=>togglePhotoPanel('albums')}><Icon name="folder" size={20}/><span>{t('albums')}</span></button>
+            <button type="button" class="photo-tool named" bind:this={mapTrigger} aria-label={t('places')} onclick={openPlaces}><Icon name="map" size={20}/><span>{t('places')}</span></button>
             {#if photos.length}
               <button type="button" class="photo-tool" title={t('selectPhotos')} aria-label={t('selectPhotos')} aria-pressed={photoSelectionMode}
                 onclick={()=>photoSelectionMode ? clearPhotoSelection() : (photoPanel='', photoSelectionMode=true)}><Icon name="check_box" size={20}/></button>
@@ -2041,13 +2112,23 @@
           {#if photoPanel==='albums'}
             <div class="album-strip photo-tool-panel" aria-label={t('albums')}>
               <button class="album-chip" class:active={!activeAlbum} onclick={openPhotos}><Icon name="photos"/><strong>{t('allPhotos')}</strong></button>
-              {#each albums as album (album.id)}<button class="album-chip" class:active={activeAlbum?.id===album.id} onclick={()=>openAlbum(album)}>{#if album.coverPath}<img src={photoThumb({source:album.coverSource,path:album.coverPath,modTime:''})} alt=""/>{:else}<Icon name="folder"/>{/if}<span><strong>{album.name}</strong><small>{fileCount(album.count)}</small></span></button>{/each}
               {#if canWrite && !limitedProfile}<button class="album-chip new-album" onclick={()=>{photoPanel='';showAlbumPicker();}}><Icon name="add"/><span>{t('newAlbum')}</span></button>{/if}
+              <button class="album-chip new-album" onclick={()=>{photoPanel='';smartEditor={};}}><Icon name="add"/><span>{t('smartAlbum')}</span></button>
+              {#each [...smartAlbums,...albums] as album ((album.smart?'smart':'manual') + album.id)}
+                <button class="album-chip" class:active={!!activeAlbum?.smart===!!album.smart && activeAlbum?.id===album.id} onclick={()=>openAlbum(album)}>
+                  {#if album.coverPath}
+                    <img loading="lazy" src={photoThumb({source:album.coverSource,path:album.coverPath,modTime:''})} alt=""/>
+                  {:else}<Icon name={album.smart ? 'search' : 'folder'}/>{/if}
+                  <span><strong>{album.name}</strong><small>{album.smart ? t('smartAlbum') + ' · ' : ''}{fileCount(album.count)}</small></span>
+                </button>
+              {/each}
+              {#if smartError}<div class="msg err" role="alert">{t('smartLoadError')}<button class="ghost" onclick={loadAlbums}>{t('retry')}</button></div>{/if}
               {#if albumError && !albumPicker}<div class="msg err" role="alert">{albumError}<button class="ghost" onclick={loadAlbums}>{t('retryAlbums')}</button></div>{/if}
             </div>
           {:else if photoPanel==='backup'}
             <div class="backup-note photo-tool-panel" class:verified={backupVerified} role="status">
               <strong>{backupLabel}</strong>
+              <button type="button" class="ghost sm" onclick={()=>{photoPanel='';selectSettingsSection('devices');}}>{t('myDevices')}</button>
               {#if backupDate}<small>{t('lastSuccessfulBackup', {date:new Date(backupDate*1000).toLocaleString(locale,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})})}</small>{/if}
             </div>
           {/if}
@@ -2080,7 +2161,7 @@
             {/if}
           </div>
         {/if}
-        {#if !photosLoading && !error && !visiblePhotos.length}<div class="msg">{t(photoSearchIntent ? 'photoFilterEmpty' : photoSearchActive ? 'photoSearchEmpty' : 'photosEmpty')}</div>{/if}
+        {#if !photosLoading && !error && !visiblePhotos.length}<div class="msg">{t(activeAlbum?.smart ? 'smartEmpty' : photoSearchIntent ? 'photoFilterEmpty' : photoSearchActive ? 'photoSearchEmpty' : 'photosEmpty')}</div>{/if}
         {#if photoSelectionMode}
           <div class="photo-selection" role="group" aria-label={t('photoSelectionActions')}>
             <strong aria-live="polite">{t('photosSelected', {n:format.number(selectedPhotos.length)})}</strong>
@@ -2143,7 +2224,7 @@
               {#if query}<button type="button" class="search-clear round" aria-label={t('clearSearch')} onclick={clearFileSearch}><Icon name="close" size={18}/></button>{/if}
             </div>
           </div>
-          {#if isAdmin && (route.source || diskList.length)}
+          {#if viewportWidth <= 760 && isAdmin && (route.source || diskList.length)}
             <button type="button" class="obtn storage-report" title={t('storageUsage')} aria-label={t('storageUsage')} onclick={()=>showStorageUsage(route.source, route.path)}>
               <Icon name="storage" size={20}/><span>{t('storageUsage')}</span>
             </button>
@@ -2162,41 +2243,44 @@
           </div>
         {/if}
 
-        {#if route.source && view === 'grid' && !searchVisible}
-          <div class="sortbox">
-            <select bind:value={folderSort.key} title={t('sort')}><option value="name">{t('name')}</option><option value="size">{t('size')}</option><option value="mtime">{t('date')}</option></select>
-            <button onclick={()=>folderSort = nextSort(folderSort, folderSort.key)} title={folderSort.order==='asc'?t('ascending'):t('descending')}>{folderSort.order==='asc'?'↑':'↓'}</button>
-          </div>
-        {/if}
-        {#if route.source && canWrite}
-          <button type="button" class="obtn" onclick={newFolder}><Icon name="add" size={20}/>{t('createFolder')}</button>
-          <input type="file" multiple bind:this={fileInput} style="display:none" onchange={(e)=>{ if(e.target.files.length) uploadFiles(e.target.files); e.target.value=''; }} />
-          <input type="file" webkitdirectory multiple bind:this={folderInput} hidden onchange={(event)=>{
-            const input = event.currentTarget;
-            if (input.files.length) uploadFiles(input.files);
-            input.value = '';
-          }} />
-          <button class="primary up" onclick={()=>fileInput.click()}>
-            <Icon name="upload" size={20}/> {t('upload')}
+        {#if canUseTrash && (route.source ? canWrite : diskList.length || personalFolder)}
+          {#if route.source}
+            <button type="button" class="obtn new-folder" onclick={newFolder}><Icon name="add" size={20}/>{t('createFolder')}</button>
+          {/if}
+          <input type="file" multiple bind:this={fileInput} hidden onchange={pickedFiles} oncancel={()=>uploadTarget=null}/>
+          <input type="file" webkitdirectory multiple bind:this={folderInput} hidden onchange={pickedFiles} oncancel={()=>uploadTarget=null}/>
+          <button type="button" class="primary up" aria-haspopup="dialog" aria-label={t('upload')} onclick={()=>uploadDialog=true}>
+            <Icon name={viewportWidth<=760 ? 'add' : 'upload'} size={20}/><span>{t('upload')}</span>
           </button>
-          <button class="obtn folder-upload" title={t('uploadFolderPickerHint')} onclick={()=>folderInput.click()}><Icon name="folder" size={20}/> {t('uploadFolder')}</button>
+          {#if uploadDialog}
+            <UploadDialog {t} disks={diskList} folder={route} personal={limitedProfile ? personalFolder : null}
+              choose={chooseUpload} create={()=>{uploadDialog=false;void newFolder();}} close={()=>uploadDialog=false}/>
+          {/if}
         {/if}
-        <div class="seg">
-          <button class:on={view==='grid'} aria-pressed={view==='grid'} onclick={()=>view='grid'} title={t('viewGrid')} aria-label={t('viewGrid')}><Icon name="grid" size={20}/></button>
-          <button class:on={view==='list'} aria-pressed={view==='list'} onclick={()=>view='list'} title={t('viewList')} aria-label={t('viewList')}><Icon name="list" size={20}/></button>
+        <div class="path-tools" class:in-folder={!!route.source}>
+          {#if route.source}
+            <nav class="crumbs" aria-label={t('path')} bind:this={folderTrail}>
+              <a href={'#'+enc(route.source)+'|'} onclick={()=>go(route.source,'')}
+                aria-current={!folderCrumbs.length ? 'location' : undefined} title={route.source}>{route.source}</a>
+              {#each folderCrumbs as c (c.path)}
+                <span class="sep" aria-hidden="true">›</span>
+                <a href={'#'+enc(route.source)+'|'+enc(c.path)} onclick={()=>go(route.source,c.path)}
+                  aria-current={c.path === route.path ? 'location' : undefined} title={c.name}>{c.name}</a>
+              {/each}
+              {#if !canWrite}<span class="folder-read-only">{t('folderReadOnly')}</span>{/if}
+            </nav>
+          {/if}
+          {#if route.source && currentView === 'grid' && !searchVisible}
+            <div class="sortbox">
+              <select bind:value={folderSort.key} title={t('sort')}><option value="name">{t('name')}</option><option value="size">{t('size')}</option><option value="mtime">{t('date')}</option></select>
+              <button onclick={()=>folderSort = nextSort(folderSort, folderSort.key)} title={folderSort.order==='asc'?t('ascending'):t('descending')}>{folderSort.order==='asc'?'↑':'↓'}</button>
+            </div>
+          {/if}
+          <div class="seg">
+            <button class:on={currentView==='grid'} aria-pressed={currentView==='grid'} onclick={()=>view='grid'} title={t('viewGrid')} aria-label={t('viewGrid')}><Icon name="grid" size={20}/></button>
+            <button class:on={currentView==='list'} aria-pressed={currentView==='list'} onclick={()=>view='list'} title={t('viewList')} aria-label={t('viewList')}><Icon name="list" size={20}/></button>
+          </div>
         </div>
-        {#if route.source}
-          <nav class="crumbs" aria-label={t('path')} bind:this={folderTrail}>
-            <a href={'#'+enc(route.source)+'|'} onclick={()=>go(route.source,'')}
-              aria-current={!folderCrumbs.length ? 'location' : undefined} title={route.source}>{route.source}</a>
-            {#each folderCrumbs as c (c.path)}
-              <span class="sep" aria-hidden="true">›</span>
-              <a href={'#'+enc(route.source)+'|'+enc(c.path)} onclick={()=>go(route.source,c.path)}
-                aria-current={c.path === route.path ? 'location' : undefined} title={c.name}>{c.name}</a>
-            {/each}
-            {#if !canWrite}<span class="folder-read-only">{t('folderReadOnly')}</span>{/if}
-          </nav>
-        {/if}
       </header>
 
       {#if personalQuota}
@@ -2281,7 +2365,7 @@
             {#if searchStatus?.indexing && !limitedProfile}<span aria-live="polite">{t('searchIndexing')}</span>{/if}
           </div>
           {#if searchError}<div class="msg err" role="alert">{t(searchError)}{#if searchError === 'searchLoadError'}<button class="ghost sm" onclick={()=>searchRefresh++}>{t('retry')}</button>{/if}</div>{/if}
-          {#if visibleResults.length || (view === 'list' && searchLoading)}
+          {#if visibleResults.length || (currentView === 'list' && searchLoading)}
             {@render fileEntries(visibleResults, t('searchResults'), false, searchSort, key => searchSort = nextSort(searchSort, key))}
           {:else if !searchLoading && !searchError}
             <div class="msg">{t('emptySearch')}</div>
@@ -2296,7 +2380,7 @@
           {/if}
 
         {:else if !route.source}
-          {#if diskList.length}
+          {#if diskList.length && (viewportWidth <= 760 || !recentEntries.length)}
             <section class="storage-links" aria-label={t('storages')}>
               {#each diskList as d (d.name)}
                 <button type="button" class="storage-link" onclick={() => go(d.name, '')}>
@@ -2346,7 +2430,7 @@
   .wordmark{font-weight:800;letter-spacing:-.025em;color:var(--text)}
   .wordmark span{color:var(--accent)}
   .wordmark.side{font-size:20px;padding:0 10px 16px}
-  .wordmark.big{font-size:30px;text-align:center;margin-bottom:8px}
+  .wordmark.big{font-size:30px;text-align:center}
   .fl{flex:1}
 
   .app{display:flex;height:100%}
@@ -2355,18 +2439,17 @@
   .sidebar{flex:0 0 236px;background:var(--panel);border-right:1px solid var(--divider);display:flex;flex-direction:column;padding:18px 12px 14px;overflow:auto}
   .snav{display:flex;align-items:center;gap:11px;padding:10px 12px;border:none;border-radius:12px;cursor:pointer;background:transparent;color:var(--text2);font:600 14px 'Golos Text',sans-serif;margin-top:4px;transition:background .2s}
   .snav:hover{background:var(--row)}
-  .android-download{text-decoration:none}
-  .android-download .android-download-short{display:none}
   .snav.on{background:var(--accent-pill);color:var(--accent-deep);font-weight:700}
   .slabel{margin:20px 10px 4px;font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--muted)}
   .sdisks{display:flex;flex-direction:column;gap:6px}
+  .sdisks .disk-report{color:var(--accent-deep);font-size:13px;font-weight:600}
   .personal-quota{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 24px;border-bottom:1px solid var(--divider);color:var(--muted);font-size:.875rem}
   .personal-quota strong{color:var(--text)}
   .sdisk{display:flex;flex-direction:column;gap:7px;padding:11px 12px;border:1px solid var(--divider);border-radius:14px;cursor:pointer;background:var(--panel);text-align:left;transition:all .2s}
   .sdisk:hover{border-color:#bcd4f5}
   .sdisk.on{border-color:#8fbaf0;background:var(--accent-soft)}
   .sdtop{display:flex;align-items:center;gap:8px}
-  .sdname{font-size:13.5px;font-weight:700;color:var(--text)}
+  .sdname{font-size:14px;font-weight:650;color:var(--text);overflow-wrap:anywhere;min-width:0}
   .sbar{display:block;height:5px;border-radius:99px;background:var(--row);overflow:hidden}
   .sfill{display:block;height:100%;border-radius:99px;background:var(--accent)}
   .sinfo{font-size:11.5px;color:var(--muted)}
@@ -2403,7 +2486,7 @@
   .obtn{display:flex;align-items:center;gap:7px;border:1px solid var(--border);background:var(--panel);border-radius:12px;padding:8px 14px;cursor:pointer;font:600 13px 'Golos Text',sans-serif;color:var(--text2)}
   .obtn:hover{border-color:#bcd4f5}
   .primary{display:flex;align-items:center;gap:7px;border:none;background:var(--accent);border-radius:12px;padding:9px 16px;cursor:pointer;font:700 13px 'Golos Text',sans-serif;color:#fff;box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 30%,transparent)}
-  .primary:hover{background:var(--accent-deep)}
+  .primary:hover{background:#0058ba}
   .primary.sm{padding:8px 12px;box-shadow:none}
   .seg{display:flex;background:var(--panel2);border:1px solid var(--divider);border-radius:12px;padding:3px}
   .seg button{border:none;border-radius:9px;cursor:pointer;padding:6px 9px;background:transparent;color:var(--muted);display:flex}
@@ -2511,7 +2594,9 @@
   .login-password{display:flex;align-items:stretch;gap:6px}
   .login-password input{flex:1;min-width:0}
   .login-password button[type="button"]{flex:none;min-height:48px;padding:0 8px;border:1px solid var(--border);background:var(--panel2);color:var(--accent-deep);font:600 12px 'Golos Text',sans-serif}
-  .login input:focus{outline:none;border-color:var(--accent)}
+  .login input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .login label[for]{font-size:13px;font-weight:600;margin-bottom:-6px}
+  .login .language-setting{min-height:44px;padding-inline:0}
   .login button{padding:13px;border:0;border-radius:14px;background:var(--accent);color:#fff;font:700 15px 'Golos Text',sans-serif;cursor:pointer}
   .lerr{color:var(--err);font-size:13px;text-align:center}
 
@@ -2589,18 +2674,18 @@
   .sidebar{flex-basis:224px;padding:28px 16px 20px;gap:4px}
   .wordmark.side{font-size:25px;padding:0 12px 26px;letter-spacing:-1px}
   .wordmark.side small{display:block;font-size:11px;font-weight:400;letter-spacing:0;color:var(--muted);margin-top:3px}
-  .snav{min-height:48px;font-weight:500;font-size:14px;border-radius:10px}
+  .snav{min-height:46px;font-weight:500;font-size:14px;border-radius:10px;margin-top:0}
   .snav.on{font-weight:600}
-  .slabel{font-size:10px;letter-spacing:1.2px;margin-top:28px;margin-bottom:8px}
+  .slabel{font-size:12px;letter-spacing:.5px;margin-top:18px;margin-bottom:4px}
   .sdisk{border:0;background:transparent;padding:12px}
-  .sinfo{font-size:11px}
+  .sinfo{font-size:12px}
   .sstatus{border:1px solid var(--divider);border-radius:12px;padding:12px 10px}
   .sdot.checking{background:var(--muted);box-shadow:none}
   .sping{display:none}
   .topbar{padding:14px 28px;gap:12px;background:var(--bg);backdrop-filter:none;flex-wrap:wrap}
   .searchbox{flex:1 1 260px;max-width:420px;min-height:46px;padding:10px 14px;background:var(--panel);border:1px solid var(--border)}
   .file-search-tools{display:flex;align-items:center;gap:8px;flex:1 1 260px;min-width:0;max-width:420px}
-  @media(min-width:761px){.file-search-tools:has(.storage-report){flex-basis:390px;max-width:580px}}
+  @media(min-width:761px){.file-search-tools{max-width:520px;margin-inline-end:auto}}
   .file-search-tools .searchbox{flex:1;min-width:0;max-width:none;height:46px;padding:0 10px 0 13px}
   .file-search-tools .searchbox:focus-within{border-color:var(--accent)}
   .file-query{display:flex;flex:1;align-items:center;gap:7px;min-width:0}
@@ -2616,6 +2701,17 @@
   .file-search-tools .storage-report{flex:none;min-height:46px;white-space:nowrap}
   .searchbox input{font-size:14px}
   .topbar>.fl{display:none}
+  .path-tools{display:flex;align-items:center;gap:12px;min-width:0;margin-inline-start:auto}
+  .path-tools.in-folder{flex:1 0 100%}
+  .path-tools .crumbs{flex:1}
+  .path-tools .sortbox,.path-tools .seg{flex:none}
+  .topbar>.selchip{order:5;flex-basis:100%}
+  .topbar>.new-folder,.topbar>.up{flex:none}
+  @media(min-width:761px) and (max-width:1199px){
+    .topbar{padding:10px 16px;gap:8px}
+    .topbar .file-search-tools{flex-basis:180px}
+  }
+  @media(max-width:980px){.topbar>.new-folder{display:none}}
   .obtn,.primary,.ghost{min-height:44px;font-size:13px;border-radius:10px;box-shadow:none}
   .primary{font-weight:600}
   .round{width:44px;height:44px;border-radius:10px}
@@ -2632,7 +2728,6 @@
   .photos-wrap{padding:32px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
   .photos-wrap.map-covered{visibility:hidden}
   .photo-map-view{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}
-  .folder-upload{white-space:nowrap}
   .ptitle{font-size:30px}
   .pdate{font-size:18px;font-weight:650;letter-spacing:-.3px;display:flex;justify-content:space-between;align-items:center;margin:26px 0 16px}
   .pdate>span{font-size:12px;font-weight:400;color:var(--muted);letter-spacing:0}
@@ -2650,8 +2745,8 @@
   .msg.err button{margin-top:12px;color:var(--err)}
   .drow,.dact{min-height:44px;font-size:13px}
   .drow select{max-width:150px;min-height:40px;border:1px solid var(--border);border-radius:8px;padding:5px;color:var(--text);background:var(--panel2);font-size:12px}
-  .login-title{font-size:26px;line-height:1.3;letter-spacing:-.7px;margin:20px 0 10px;text-align:center}
-  .login-description{text-align:center;color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 24px}
+  .login-title{font-size:26px;line-height:1.3;letter-spacing:-.7px;margin:2px 0 0;text-align:center}
+  .login-description{text-align:center;color:var(--muted);font-size:14px;line-height:1.5;margin:0 0 2px}
   .login form{border-radius:20px;padding:32px;box-shadow:0 12px 48px #10142608;background:var(--panel)}
   .login input,.login button{min-height:48px;font-size:16px;border-radius:10px}
   .pv-head{padding:16px 24px;gap:14px;min-height:76px}
@@ -2672,22 +2767,26 @@
     .sidebar .wordmark,.sidebar .slabel,.sidebar .sdisks,.sidebar .sstatus,.sidebar>.fl{display:none}
     .sidebar .snav{display:flex;flex:1;flex-direction:column;justify-content:center;gap:4px;font-size:11px;padding:8px 4px;margin:0;border-radius:12px;min-width:0}
     .sidebar .snav span{display:block}
-    .sidebar .android-download .android-download-full{display:none}
-    .sidebar .android-download .android-download-short{display:block}
-    .sidebar .trash-nav{display:none}
+    .sidebar .trash-nav,.sidebar .devices-nav{display:none}
     .snav.on{background:var(--accent-pill)}
     .main{width:100%}
     .topbar{padding:12px 16px;gap:8px;flex-wrap:wrap}
     .files-heading{order:0}
-    .crumbs{order:4}
+    .path-tools,.path-tools.in-folder{display:contents}
+    .path-tools .crumbs{order:4;flex:1 1 114px}
+    .path-tools .sortbox{order:4}
+    .path-tools .seg{order:0;margin-inline-start:auto}
     .searchbox{order:2;flex-basis:100%;max-width:none;min-height:48px}
     .file-search-tools{order:2;flex-basis:100%;max-width:none}
     .file-search-tools .searchbox{order:0}
     .file-search-tools .storage-report{justify-content:center;width:48px;min-height:48px;padding:0}
     .storage-report span{display:none}
     .searchbox input{font-size:16px}
-    .topbar>.seg,.topbar>.sortbox,.topbar>.obtn,.topbar>.primary,.topbar>.selchip{order:3}
-    .topbar>.seg{order:0;margin-left:auto}
+    .topbar>.up{order:0;min-height:44px}
+    @media(max-width:420px){
+      .topbar>.up{padding:0;justify-content:center;width:44px}
+      .topbar>.up span{display:none}
+    }
     .topbar .trash-mobile-trigger{display:grid;place-items:center;order:0;width:42px;min-height:42px;padding:0}
     .obtn{padding:10px 12px;min-height:48px}
     .primary{min-height:48px;padding:10px 14px}
@@ -2718,7 +2817,13 @@
   .photo-heading{flex:1;min-width:0}
   .photo-heading h1{margin:0;overflow-wrap:anywhere}
   .pcount{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:12px;color:var(--muted)}
-  .photo-actions{display:flex;gap:6px;align-items:center}
+  .photo-actions,.smart-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .smart-tools button{display:inline-flex;align-items:center;gap:6px}
+  .photo-actions .named{width:auto;padding-inline:12px;font-size:13px;font-weight:550}
+  @media(min-width:761px) and (max-width:1160px){
+    .photo-actions .named{width:44px;padding-inline:0}
+    .photo-actions .named span{display:none}
+  }
   @media(min-width:761px){.photo-heading{flex-basis:170px}}
   .photo-grid-control{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 8px 0 10px;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text2)}
   .photo-grid-control select{min-height:40px;padding-inline:2px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
@@ -2732,7 +2837,7 @@
   .photo-selection-actions .photo-tool{width:36px;height:36px}
   .photo-selection-actions .danger{color:var(--err)}
   .photo-search-trigger{display:none}
-  .backup-chip{min-height:28px;padding:3px 8px;font-size:11px}
+  .backup-chip{min-height:32px;padding:3px 8px;font-size:12px}
   .backup-note.verified,.backup-chip.verified{color:var(--green-deep)}
   .photo-tool-panel{position:absolute;top:calc(100% + 5px);right:0;z-index:25;width:min(320px,100%);padding:10px;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 30px #10142620}
   .photo-search{max-width:360px;min-width:180px;flex:1;margin-top:0;padding:4px 8px 4px 14px}
@@ -2753,17 +2858,21 @@
   .album-modal{z-index:110}.album-modal h2{font-size:20px;margin:0}.album-create{display:flex;flex-direction:column;gap:16px;padding:24px}.album-create label{font-size:13px;display:flex;flex-direction:column;gap:8px}.album-create input{min-height:48px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text)}.album-choices{padding:12px 24px;max-height:240px;overflow:auto}
   @media(max-width:760px){
     .photos-wrap{padding:16px}
-    .phead{gap:6px;margin-bottom:14px;flex-wrap:nowrap}
+    .phead{gap:10px;margin-bottom:14px}
+    .photo-heading{flex-basis:100%}
+    .photo-actions .named{padding-inline:9px}
+    .photo-actions{width:100%}
+    .photo-actions .named{flex:1}
     .photo-heading h1{font-size:clamp(20px,6.5vw,26px)}
     .photo-search-trigger{display:inline-flex}
-    .backup-chip{min-width:32px;min-height:32px;padding:5px}
-    .backup-chip span{display:none}
+    .backup-chip{min-height:36px;padding:5px 8px;font-size:12px}
     .photo-search{display:none;position:absolute;top:calc(100% + 5px);inset-inline:0;max-width:none;z-index:25}
     .photo-search.expanded{display:flex;min-width:0}
     .photo-search input,.album-create input{font-size:16px}
   }
   @media(max-width:360px){
-    .phead .photo-tool{width:36px}
+    .phead .photo-tool:not(.named){width:40px}
+    .photo-actions .named{padding-inline:5px}
     .photo-actions{gap:4px}
   }
 

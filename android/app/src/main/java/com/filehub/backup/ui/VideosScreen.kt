@@ -11,6 +11,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -135,20 +137,21 @@ fun VideosScreen(onOpenDownloads: () -> Unit) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(appString(R.string.video_library_title), style = MaterialTheme.typography.headlineMedium)
-                TextButton(onClick = onOpenDownloads, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(appString(R.string.downloads_title))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(appString(R.string.video_library_title), style = MaterialTheme.typography.headlineMedium, color = Fh.Text)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onOpenDownloads, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(appString(R.string.downloads_title))
+                    }
+                    Spacer(Modifier.weight(1f))
                     if (catalog?.canManage == true) {
-                        OutlinedButton(onClick = { configuring = !configuring }) {
-                            Text(appString(R.string.video_library_folders))
+                        IconButton(onClick = { configuring = !configuring }) {
+                            Icon(Icons.Outlined.Folder, appString(R.string.video_library_folders))
                         }
                     }
-                    TextButton(onClick = { refresh++ }, enabled = !loading && !savingFolder) {
-                        Text(appString(R.string.file_ui_refresh))
+                    IconButton(onClick = { refresh++ }, enabled = !loading && !savingFolder) {
+                        Icon(Icons.Outlined.Refresh, appString(R.string.file_ui_refresh))
                     }
                 }
                 if (loading || savingFolder) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -256,7 +259,7 @@ fun VideosScreen(onOpenDownloads: () -> Unit) {
         } else if (catalog != null) {
             if (resumable.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(appString(R.string.video_library_continue), style = MaterialTheme.typography.titleLarge)
+                    Text(appString(R.string.video_library_continue), style = MaterialTheme.typography.titleLarge, color = Fh.Text)
                 }
                 items(resumable, span = { GridItemSpan(maxLineSpan) }) { (item, video) ->
                     OutlinedCard(onClick = { openVideo(video) }, modifier = Modifier.fillMaxWidth()) {

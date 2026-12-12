@@ -33,6 +33,10 @@ class Prefs(private val ctx: Context) {
     var auto: Boolean
         get() = sp.getBoolean("auto", false)
         set(v) { sp.edit().putBoolean("auto", v).apply() }
+    /** Consent is independent of media permissions and auto-upload, scoped to this server and account. */
+    var deviceReports: Boolean
+        get() = isConfigured() && sp.getBoolean("deviceReports." + Offline.digest(accountScope()), false)
+        set(v) { if (isConfigured()) sp.edit().putBoolean("deviceReports." + Offline.digest(accountScope()), v).apply() }
     var status: String
         get() = sp.getString("status", "") ?: ""
         set(v) { sp.edit().putString("status", v).apply() }
@@ -90,7 +94,7 @@ class Prefs(private val ctx: Context) {
     /** Clears credentials + auto-backup flag on logout (keeps server URL for convenience). */
     fun logout() {
         passwordVault.clear()
-        sp.edit().remove("user").remove("pass").putBoolean("auto", false).apply()
+        sp.edit().remove("user").remove("pass").remove("lastRun").remove("status").putBoolean("auto", false).apply()
     }
 
     companion object {

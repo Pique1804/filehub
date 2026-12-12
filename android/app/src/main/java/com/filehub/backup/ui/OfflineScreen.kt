@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import com.filehub.backup.Offline
 import com.filehub.backup.OfflineDownload
+import com.filehub.backup.OfflineFolders
 import com.filehub.backup.R
 import com.filehub.backup.appResources
 import com.filehub.backup.localizedSize
@@ -45,15 +46,40 @@ fun OfflineScreen(onClose: () -> Unit) {
     val ctx = LocalContext.current
     val resources = LocalAppResources.current
     val account = OfflineDownload.accountTag(ctx)
+    val owner = OfflineFolders.account(ctx)
     val work = remember(ctx, account) { OfflineDownload.observe(ctx) }
     val entries by work.collectAsStateWithLifecycle(initialValue = null)
+    val folderWork = remember(ctx, owner) { OfflineFolders.observe(ctx, owner) }
+    val jobs by folderWork.collectAsStateWithLifecycle(initialValue = emptyList())
     val currentEntries = entries.orEmpty().filter { account in it.tags }
     var revision by remember { mutableIntStateOf(0) }
     var opened by rememberSaveable(account) { mutableStateOf<ArrayList<String>?>(null) }
     val finished = currentEntries.filter { it.state.isFinished }.map { it.id }.toSet()
     var saved by remember(account) { mutableStateOf(emptyList<Pair<String, String>>()) }
-    LaunchedEffect(account, finished, revision) {
-        saved = withContext(Dispatchers.IO) { Offline.list(ctx) }
+    var folders by remember(owner) { mutableStateOf(emptyList<FolderSummary>()) }
+    var selected by rememberSaveable(owner) { mutableStateOf<String?>(null) }
+    val folder = folders.firstOrNull { it.pin.id == selected }
+    LaunchedEffect(account, finished, revision, jobs) {
+        val (all, summaries) = withContext(Dispatchers.IO) {
+            val all = Offline.savedFiles(ctx)
+            all.keys.toList() to OfflineFolders.list(ctx, owner).map { pin ->
+                val local = all.filterKeys { pin.contains(it.first, it.second) }
+                val bytes = local.values.sumOf { it.length() }
+                val verified = OfflineFolders.cache(ctx, owner, pin)
+                val older = if (pin.checked == 0L || pin.retained == 0) emptySet()
+                    else local.keys.map { it.second }.filterNot { verified.has(Offline.digest(it)) }.toSet()
+                FolderSummary(pin, local.size, bytes, older)
+            }
+        }
+        if (owner == OfflineFolders.account(ctx)) {
+            saved = all
+            folders = summaries
+        }
+    }
+    val visible = remember(saved, folders, selected) {
+        saved.filter { (source, path) ->
+            folder?.pin?.contains(source, path) ?: folders.none { it.pin.contains(source, path) }
+        }.sortedWith(compareBy({ it.first }, { it.second }))
     }
     val pending = currentEntries.mapNotNull { info ->
         if (info.state == WorkInfo.State.SUCCEEDED || info.state == WorkInfo.State.CANCELLED) return@mapNotNull null
@@ -61,21 +87,31 @@ fun OfflineScreen(onClose: () -> Unit) {
         (file to info).takeUnless { file in saved }
     }.sortedBy { it.second.state.isFinished }.distinctBy { it.first }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val back: () -> Unit = { if (folder == null) onClose() else selected = null }
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Fh.Bg) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Rounded.ArrowBack, appString(R.string.action_close))
+                    IconButton(onClick = back) {
+                        Icon(Icons.Rounded.ArrowBack, appString(if (folder == null) R.string.action_close else R.string.offline_folder_all))
                     }
-                    Text(appString(R.string.downloads_title), style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.padding(start = 8.dp))
+                    Text(folder?.pin?.path?.substringAfterLast('/') ?: appString(R.string.downloads_title),
+                        style = MaterialTheme.typography.headlineSmall, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
                 }
                 HorizontalDivider()
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+                LazyColumn(Modifier.fillMaxSize(), state = key(selected) { androidx.compose.foundation.lazy.rememberLazyListState() },
+                    contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(pending, key = { it.second.id }) { (file, info) ->
+                    if (folder == null && folders.isNotEmpty()) {
+                        item { Text(appString(R.string.offline_folder_title), style = MaterialTheme.typography.titleMedium) }
+                        items(folders, key = { it.pin.id }) { entry ->
+                            OfflineFolderCard(owner, entry, jobs, onOpen = { selected = entry.pin.id },
+                                onChanged = { revision++ })
+                        }
+                    }
+                    if (folder == null) items(pending, key = { it.second.id }) { (file, info) ->
                         val (source, path) = file
                         val name = path.substringAfterLast('/')
                         val failed = info.state == WorkInfo.State.FAILED
@@ -121,11 +157,11 @@ fun OfflineScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    if (saved.isNotEmpty()) item {
+                    if (visible.isNotEmpty()) item {
                         Text(appString(R.string.downloads_saved), style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.padding(top = 6.dp))
                     }
-                    items(saved, key = { it }) { (source, path) ->
+                    items(visible, key = { it }) { (source, path) ->
                         val name = path.substringAfterLast('/')
                         val file = Offline.localFile(ctx, source, path)
                         val mime = offlineMime(name)
@@ -145,13 +181,22 @@ fun OfflineScreen(onClose: () -> Unit) {
                                     Icon(if (video) Icons.Outlined.PlayCircleOutline else Icons.Outlined.Description,
                                         null, tint = Fh.AccentDeep)
                                     Column(Modifier.padding(horizontal = 12.dp)) {
-                                        Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        Text(if (folder == null) name else path.removePrefix(folder.pin.path + "/"),
+                                            maxLines = 3, overflow = TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.titleSmall)
-                                        Text(localizedSize(resources, file?.length() ?: 0), color = Fh.Muted,
+                                        val size = localizedSize(resources, file?.length() ?: 0)
+                                        val location = path.substringBeforeLast('/', "")
+                                        Text(if (folder != null) size else if (location.isEmpty()) "$source · $size"
+                                            else "$source / $location · $size",
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis, color = Fh.Muted,
                                             style = MaterialTheme.typography.bodySmall)
+                                        if (folder?.older?.contains(path) == true) {
+                                            Text(appString(R.string.offline_folder_local_only), color = Fh.Muted,
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                 }
-                                IconButton(onClick = {
+                                if (folder == null) IconButton(onClick = {
                                     if (Offline.unpin(ctx, source, path)) revision++
                                     else Toast.makeText(ctx, resources.getString(R.string.downloads_remove_failed), Toast.LENGTH_SHORT).show()
                                 }) {
@@ -160,11 +205,11 @@ fun OfflineScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    if (entries != null && saved.isEmpty() && pending.isEmpty()) item {
+                    if (entries != null && saved.isEmpty() && pending.isEmpty() && folders.isEmpty()) item {
                         Text(appString(R.string.downloads_empty), color = Fh.Muted,
                             modifier = Modifier.padding(vertical = 16.dp))
                     }
-                    item {
+                    if (folder == null) item {
                         TextButton(onClick = {
                             runCatching { ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
                                 .onFailure { Toast.makeText(ctx, resources.getString(R.string.file_ui_offline_no_app), Toast.LENGTH_SHORT).show() }

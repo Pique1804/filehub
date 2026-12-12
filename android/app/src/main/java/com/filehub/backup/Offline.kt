@@ -43,7 +43,7 @@ object Offline {
         true
     }
 
-    fun list(ctx: Context): List<Pair<String, String>> {
+    internal fun savedFiles(ctx: Context): Map<Pair<String, String>, File> {
         val prefs = Prefs(ctx)
         val scope = prefs.accountScope()
         val prefix = "$scope$Separator"
@@ -54,8 +54,11 @@ object Offline {
             if (i < 0) return@mapNotNull null
             val source = body.substring(0, i)
             val path = body.substring(i + 1)
-            if (!fileFor(ctx, scope, source, path).isFile) return@mapNotNull null
-            source to path
-        }
+            val file = fileFor(ctx, scope, source, path)
+            if (!file.isFile) return@mapNotNull null
+            (source to path) to file
+        }.toMap()
     }
+
+    fun list(ctx: Context): List<Pair<String, String>> = savedFiles(ctx).keys.toList()
 }

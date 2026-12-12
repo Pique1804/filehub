@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_folder_title">Offline folders</string>
+    <string name="offline_folder_local_only">Missing from server at last check</string>
+    <string name="offline_folder_pin">Keep folder offline</string>
+    <string name="offline_folder_stop">Stop syncing</string>
+    <string name="offline_folder_stop_title">Stop syncing this folder?</string>
+    <string name="offline_folder_stop_detail">Downloaded files will stay in Downloads on this phone. Files on the server will be unchanged.</string>
+    <string name="offline_folder_detail">New and changed files in all subfolders will sync about once an hour over unmetered Wi-Fi. Files removed from the server stay on this phone.</string>
+    <string name="offline_folder_limit">Folder limit on this phone</string>
+    <string name="offline_folder_overlap">This folder is inside another offline folder or contains one. Adjust your folders in Downloads.</string>
+    <string name="offline_folder_change">Change limit</string>
+    <string name="offline_folder_refresh">Refresh</string>
+    <string name="offline_folder_files">Show files</string>
+    <string name="offline_folder_all">All downloads</string>
+    <string name="offline_folder_total">%1$d files on device · %2$s of %3$s</string>
+    <string name="offline_folder_checked">Last successful check · %1$s</string>
+    <string name="offline_folder_wait">Queued · unmetered Wi-Fi only</string>
+    <string name="offline_folder_never">Not checked yet</string>
+    <string name="offline_folder_scanning">Checking files…</string>
+    <string name="offline_folder_progress">Processed %1$d of %2$d</string>
+    <string name="offline_folder_kept">%1$d local files were missing from the server at the last check. They will stay on this phone.</string>
+    <string name="offline_folder_limit_error">The folder and older offline copies exceed its size limit.</string>
+    <string name="offline_folder_large_error">Folder too large. Choose a subfolder containing up to %1$d files and folders.</string>
+    <string name="offline_folder_space_error">Not enough space on this phone. Free up some space and retry.</string>
+    <string name="offline_folder_access_error">Check access to this folder. Files may have moved or been renamed.</string>
+    <string name="offline_folder_wifi_error">Waiting for unmetered Wi-Fi</string>
+    <string name="offline_folder_network_error">Use HTTPS or a direct connection to the local IPv4 server address without a proxy.</string>
+    <string name="offline_folder_changed_error">Files changed during download. Check again.</string>
+    <string name="offline_folder_sync_error">Could not sync this folder. Check the connection and sign-in.</string>
+</resources>

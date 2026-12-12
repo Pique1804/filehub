@@ -36,7 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -50,10 +49,10 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.filehub.backup.*
 import com.filehub.backup.R
+import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.NumberFormat
 
 private val IMG = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
 private val DOC = setOf("pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp")
@@ -75,8 +74,8 @@ private fun PersonalQuotaRow(quota: Api.PersonalQuota) {
     val resources = LocalAppResources.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(appString(R.string.personal_quota_usage,
-            localizedSize(resources, quota.used), localizedSize(resources, quota.limit), localizedSize(resources, quota.available)),
+        Text(appString(R.string.personal_free,
+            localizedSize(resources, quota.available).replace(' ', '\u00a0')),
             color = Fh.Text, fontSize = 13.sp)
         if (quota.reserved > 0) {
             Text(appString(R.string.personal_quota_reserved, localizedSize(resources, quota.reserved)),
@@ -310,16 +309,15 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
         searchBusy = false
     }
 
-    LaunchedEffect(virtual) {
-        if (virtual == "recents") {
+    LaunchedEffect(model, virtual, source, quotaRefresh) {
+        if (source == null || virtual == "recents") {
             virtualLoading = true
             recentsList = withContext(Dispatchers.IO) { Api.recents() }
             virtualLoading = false
         }
     }
     fun openRecent(r: RecentFile) {
-        val parent = r.path.substringBeforeLast('/', "")
-        virtual = null; source = r.source; path = parent
+        openHit(FileHit(r.name, r.path, r.source, false, r.size, r.modTime, owner = r.owner))
     }
     BackHandler(enabled = virtual != null && !searching) { virtual = null }
     BackHandler(enabled = searching) { closeSearch() }
@@ -394,12 +392,7 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
                     title = appString(R.string.file_ui_recent),
                     crumb = null, loading = virtualLoading, onBack = { virtual = null })
             } else if (source == null) {
-                val total = sources.sumOf { it.total }
-                val used = sources.sumOf { it.total - it.free }
                 RootHeader(
-                    subtitle = if (total > 0) appString(
-                        R.string.file_ui_storage_summary, localizedSize(resources, total), localizedSize(resources, used)
-                    ) else null,
                     loading = loading,
                     onRecents = { virtual = "recents" },
                     onOffline = onOpenDownloads,
@@ -416,8 +409,21 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
                     onBack = { if (path.isNotEmpty()) path = path.substringBeforeLast('/', "") else source = null }
                 ) {
                     FhRoundButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, appString(R.string.file_ui_search), Modifier.size(17.dp), tint = Fh.Text2) }
-                    FhRoundButton(onClick = { showTrash = true }) { Icon(Icons.Outlined.Delete, appString(R.string.file_ui_trash), Modifier.size(17.dp), tint = Fh.Text2) }
-                    FhRoundButton(onClick = { reload() }) { Icon(Icons.Outlined.Refresh, appString(R.string.file_ui_refresh), Modifier.size(17.dp), tint = Fh.Text2) }
+                    Box {
+                        var expanded by remember { mutableStateOf(false) }
+                        FhRoundButton(onClick = { expanded = true }) {
+                            Icon(Icons.Outlined.MoreVert, appString(R.string.file_ui_actions_menu), tint = Fh.Text2)
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            DropdownMenuItem(text = { Text(appString(R.string.file_ui_refresh)) },
+                                onClick = { expanded = false; reload() })
+                            DropdownMenuItem(text = { Text(appString(R.string.file_ui_trash)) },
+                                onClick = { expanded = false; showTrash = true })
+                        }
+                    }
+                    FilledIconButton(onClick = { addMenu = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.Add, appString(R.string.file_ui_add))
+                    }
                 }
             }
         },
@@ -434,20 +440,6 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
                 }
             }
         },
-        floatingActionButton = {
-            if (source != null && !sel.inSelection) Surface(
-                onClick = { addMenu = true },
-                modifier = Modifier
-                    .padding(bottom = 8.dp)
-                    .size(56.dp)
-                    .shadow(3.dp, Fh.CardShape),
-                shape = Fh.CardShape, color = Fh.Accent
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, appString(R.string.file_ui_add), Modifier.size(24.dp), tint = Fh.OnAccent)
-                }
-            }
-        }
     ) { pad ->
         if (searching) {
             val res = searchResults?.files
@@ -479,17 +471,7 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
             ) {
                 itemsIndexed(recentsList, key = { _, r -> r.source + "|" + r.path }) { i, r ->
                     GroupedRow(first = i == 0, last = i == recentsList.lastIndex) {
-                        Row(Modifier.fillMaxWidth().clickable { openRecent(r) }.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            ExtBadge(r.name)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(r.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Fh.Text,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                FileOwnerLabel(r.owner)
-                                Text("${r.source} · ${localizedSize(resources, r.size)}", Modifier.padding(top = 2.dp), fontSize = 12.sp, color = Fh.Muted)
-                            }
-                        }
+                        RecentRow(r) { openRecent(r) }
                     }
                 }
             }
@@ -505,7 +487,18 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
                         actionLabel = appString(R.string.file_ui_refresh), onAction = { reload() })
                 }
                 quota?.let { usage -> item(key = "personal-quota") { PersonalQuotaRow(usage) } }
-                items(sources, key = { it.name }) { s -> DiskCard(s) { source = s.name; path = "" } }
+                items(sources, key = { "disk:" + it.name }) { s -> DiskCard(s) { source = s.name; path = "" } }
+                if (recentsList.isNotEmpty()) item(key = "recent-files") {
+                    FhSectionLabel(appString(R.string.file_ui_recent), Modifier.padding(4.dp))
+                    FhCard {
+                        Column {
+                            recentsList.take(3).forEachIndexed { index, r ->
+                                if (index > 0) HorizontalDivider(color = Fh.Divider)
+                                RecentRow(r) { openRecent(r) }
+                            }
+                        }
+                    }
+                }
             }
         } else {
             val (dirs, files) = remember(entries) { entries.partition { it.isDir } }
@@ -576,17 +569,23 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
                     ExtBadge(e.name, e.isDir)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(e.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Fh.Text,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(e.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Fh.Text)
                         Text(if (e.isDir) appString(R.string.file_ui_folder) else localizedSize(resources, e.size), Modifier.padding(top = 2.dp), fontSize = 12.sp, color = Fh.Muted)
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Fh.Divider)
+                if (e.isDir) OfflineFolderAction(storage, fullPath,
+                    onClose = { sheetItem = null }, onOpenDownloads = onOpenDownloads)
                 if (!e.isDir) SheetAction(appString(R.string.file_ui_download_to_device), Icons.Outlined.Download) {
                     sheetItem = null
                     scope.launch { toast(withContext(Dispatchers.IO) { Downloader.toDevice(ctx, storage, fullPath, e.name) }) }
                 }
-                if (!e.isDir) {
+                if (!e.isDir && OfflineFolders.covered(ctx, storage, fullPath)) {
+                    SheetAction(appString(R.string.offline_folder_title), Icons.Outlined.CloudDone) {
+                        sheetItem = null
+                        onOpenDownloads()
+                    }
+                } else if (!e.isDir) {
                     val pinned = Offline.isPinned(ctx, storage, fullPath)
                     SheetAction(
                         appString(if (pinned) R.string.file_ui_offline_remove else R.string.file_ui_offline_save),
@@ -732,7 +731,7 @@ private fun displayName(ctx: android.content.Context, uri: Uri): String {
 /** Root header: big «Файлы» title, storage subtitle, round action buttons. */
 @Composable
 private fun RootHeader(
-    subtitle: String?, loading: Boolean,
+    loading: Boolean,
     onRecents: () -> Unit, onOffline: () -> Unit, onSearch: () -> Unit, onRefresh: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().background(Fh.Bg)) {
@@ -743,7 +742,6 @@ private fun RootHeader(
             Column(Modifier.weight(1f)) {
                 Text(appString(R.string.nav_files), fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Golos,
                     letterSpacing = (-0.5).sp, color = Fh.Text)
-                if (subtitle != null) Text(subtitle, Modifier.padding(top = 3.dp), fontSize = 12.5.sp, color = Fh.Muted)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FhRoundButton(onClick = onSearch) { Icon(Icons.Outlined.Search, appString(R.string.file_ui_search), Modifier.size(17.dp), tint = Fh.Text2) }
@@ -777,7 +775,7 @@ private fun FolderHeader(
             FhRoundButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, appString(R.string.file_ui_back), Modifier.size(18.dp), tint = Fh.Text2) }
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = Golos, color = Fh.Text,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (crumb != null) Text(crumb, fontSize = 11.5.sp, color = Fh.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             actions()
@@ -891,8 +889,6 @@ private fun SearchHitRow(h: FileHit, onClick: () -> Unit) {
 private fun DiskCard(s: Source, onClick: () -> Unit) {
     val resources = LocalAppResources.current
     val used = if (s.total > 0) (1f - s.free.toFloat() / s.total).coerceIn(0f, 1f) else 0f
-    val usedPercent = NumberFormat.getPercentInstance(resources.configuration.locales[0])
-        .format((used * 100).toInt() / 100.0)
     FhCard {
         Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Fh.AccentSoft), contentAlignment = Alignment.Center) {
@@ -900,25 +896,15 @@ private fun DiskCard(s: Source, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(s.name, Modifier.weight(1f), fontSize = 15.5.sp, fontWeight = FontWeight.Bold, fontFamily = Golos,
-                        color = Fh.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(appString(R.string.file_ui_storage_percent, usedPercent), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Fh.Muted)
-                }
+                Text(s.name, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, fontFamily = Golos,
+                    color = Fh.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(7.dp))
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)).background(Fh.BgAlt)) {
                     Box(Modifier.fillMaxWidth(used).fillMaxHeight().clip(RoundedCornerShape(99.dp)).background(Fh.Accent))
                 }
                 Spacer(Modifier.height(7.dp))
-                Text(
-                    appString(
-                        R.string.file_ui_storage_breakdown,
-                        localizedSize(resources, s.total - s.free),
-                        localizedSize(resources, s.total),
-                        localizedSize(resources, s.free)
-                    ),
-                    fontSize = 12.5.sp, color = Fh.Muted
-                )
+                Text(appString(R.string.disk_free, localizedSize(resources, s.free).replace(' ', '\u00a0')),
+                    fontSize = 12.5.sp, color = Fh.Muted)
             }
             Spacer(Modifier.width(10.dp))
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Fh.Chevron)
@@ -952,8 +938,7 @@ private fun EntryRow(source: String, path: String, e: Entry, selected: Boolean, 
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Fh.Text,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FileNameLabel(e.name, e.isDir)
             FileOwnerLabel(e.owner)
             val sub = if (e.isDir) fmtDate(e.modTime)
             else listOf(fmtDate(e.modTime), localizedSize(resources, e.size)).filter { it.isNotBlank() }.joinToString(" · ")
@@ -967,5 +952,31 @@ private fun EntryRow(source: String, path: String, e: Entry, selected: Boolean, 
             if (e.isDir) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
                 Modifier.padding(end = 8.dp).size(18.dp), tint = Fh.Chevron)
         }
+    }
+}
+
+@Composable
+private fun RecentRow(recent: RecentFile, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        ExtBadge(recent.name)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            FileNameLabel(recent.name, false)
+            FileOwnerLabel(recent.owner)
+            Text("${recent.source} · ${localizedSize(LocalAppResources.current, recent.size)}",
+                Modifier.padding(top = 2.dp), fontSize = 12.sp, color = Fh.Muted)
+        }
+    }
+}
+
+@Composable
+private fun FileNameLabel(name: String, directory: Boolean) {
+    val dot = name.lastIndexOf('.')
+    val suffix = if (!directory && dot > 0 && name.length - dot in 2..9) name.substring(dot) else ""
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(name.removeSuffix(suffix), Modifier.weight(1f, fill = false), fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold, color = Fh.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (suffix.isNotEmpty()) Text(suffix, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Fh.Text)
     }
 }

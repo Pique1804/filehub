@@ -15,7 +15,7 @@ space on your phone.
 
 ## Install FileHub
 
-**1.40.29** · [Linux x86-64 installer](https://github.com/Pique1804/filehub/releases/download/v1.40.29/filehub-1.40.29-linux-amd64-installer.tar.gz) · [SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.29/filehub-1.40.29-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.29/filehub-1.40.29.apk) · [Release notes](https://github.com/Pique1804/filehub/releases/tag/v1.40.29)
+**1.40.30** · [Linux x86-64 installer](https://github.com/Pique1804/filehub/releases/download/v1.40.30/filehub-1.40.30-linux-amd64-installer.tar.gz) · [SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.30/filehub-1.40.30-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.30/filehub-1.40.30.apk) · [Release notes](https://github.com/Pique1804/filehub/releases/tag/v1.40.30)
 
 Already have the Android app? Open **Settings → App → Check for updates**.
 
@@ -36,7 +36,7 @@ setup wizard. Open it to create your account and choose your folders.
 | --- | --- |
 | Linux server | Debian 12 x86-64 with systemd is the tested install path for 1.40.22–1.40.26. The installer also targets Ubuntu 24.04 x86-64. |
 | Proxmox LXC | Run FileHub in a container and [connect physical drives from the Proxmox host](docs/installation.en.md#connect-a-physical-disk-in-proxmox-lxc). |
-| Docker Compose | The [Compose guide](docs/compose.md) uses 1.40.29 (with an optional Caddy HTTPS profile). Compose acceptance was completed with 1.40.20. |
+| Docker Compose | The [Compose guide](docs/compose.md) uses 1.40.30 (with an optional Caddy HTTPS profile). Compose acceptance was completed with 1.40.20. |
 | Windows, macOS and Linux computers | Open files, photos and videos in your browser, or connect to files over WebDAV. |
 | Android 8.0 or newer | Use the signed APK for photo backup and offline files and episodes. |
 | iPhone and iPad | Open your FileHub address in Safari to browse photos and access files. |
@@ -95,6 +95,19 @@ and year of the film or series. [Map tiles and posters](docs/maps-and-media.md).
 *Real Filehub screens with a sample photo library. [Image credits](docs/screenshot-credits.md).*
 
 ## What you can do
+
+- **My devices.** Enable reporting for each account in Android settings. Your
+  server receives the phone model, a random per-account device ID, automatic
+  backup status, timestamps and counts. Reports omit names and paths of files.
+  Administrators can see all devices. Second-copy results cover only the files
+  checked individually.
+- **Offline folders on Android.** Pin a folder from the file menu and set a
+  storage limit. FileHub refreshes it over unmetered Wi-Fi. Each folder can
+  contain up to 1,000 files and subfolders combined. Downloads stay on the
+  phone if you unpin the folder or a file disappears from the server.
+- **Smart albums.** Preview and save private rules for dates, media type, part
+  of a path or a radius around a photo location. New matching photos from your
+  timeline appear automatically.
 
 - **Files.** Browse folders, recent files and search results in a sortable list or
   a preview grid. Create folders, upload files or folders, rename, copy, move and

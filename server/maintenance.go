@@ -331,7 +331,16 @@ func handlePhotosDelta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"photos": changed, "removed": removed, "total": len(all), "token": photoManifestToken(all)})
 }
 func legacyBackupHealth() map[string]any {
-	b, err := os.ReadFile(env("FILEHUB_ORIGINAL_BACKUP_STATUS", "/mnt/data/.filehub-originals-backup/status.json"))
+	path := os.Getenv("FILEHUB_ORIGINAL_BACKUP_STATUS")
+	if path == "" {
+		// A root-owned backup job can publish counters separately, without
+		// granting this service access to the private snapshot directory.
+		path = "/var/lib/filehub-backup-reports/status.json"
+		if _, err := os.Stat(path); err != nil {
+			path = "/mnt/data/.filehub-originals-backup/status.json"
+		}
+	}
+	b, err := os.ReadFile(path)
 	var status map[string]any
 	if err != nil || json.Unmarshal(b, &status) != nil {
 		status = map[string]any{"state": "unconfigured", "message": "Отдельная копия оригиналов ещё не проверена"}

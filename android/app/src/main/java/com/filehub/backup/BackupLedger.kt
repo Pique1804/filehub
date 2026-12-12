@@ -49,7 +49,11 @@ class BackupLedger(ctx: Context) : SQLiteOpenHelper(ctx, "backup_receipts.db", n
         "SELECT next_try FROM upload_queue WHERE scope=? AND media_key=?",arrayOf(scope,item.backupKey)).use { !it.moveToFirst() || it.getLong(0)<=System.currentTimeMillis() }
     /** Retain the queue history for excluded albums, but only schedule currently scanned revisions. */
     @Synchronized fun nextRetry(scope: String, scanned: List<MediaScanner.Item>): Long? {
-        if (scanned.isEmpty()) return null
+        return retryDeadlines(scope, scanned).values.minOrNull()
+    }
+
+    @Synchronized internal fun retryDeadlines(scope: String, scanned: List<MediaScanner.Item>): Map<String, Long> {
+        if (scanned.isEmpty()) return emptyMap()
         val retries = mutableMapOf<String, Retry>()
         readableDatabase.rawQuery(
             "SELECT media_key,size,modified,next_try FROM upload_queue WHERE scope=? AND state='retry'",
@@ -59,10 +63,11 @@ class BackupLedger(ctx: Context) : SQLiteOpenHelper(ctx, "backup_receipts.db", n
                 retries[cursor.getString(0)] = Retry(cursor.getLong(1), cursor.getLong(2), cursor.getLong(3))
             }
         }
-        if (retries.isEmpty()) return null
+        if (retries.isEmpty()) return emptyMap()
         return scanned.asSequence().mapNotNull { item ->
-            retries[item.backupKey]?.takeIf { it.size == item.size && it.modified == item.modified }?.deadline
-        }.minOrNull()
+            val retry = retries[item.backupKey] ?: return@mapNotNull null
+            if (retry.size == item.size && retry.modified == item.modified) item.backupKey to retry.deadline else null
+        }.toMap()
     }
 
     private data class Retry(val size: Long, val modified: Long, val deadline: Long)

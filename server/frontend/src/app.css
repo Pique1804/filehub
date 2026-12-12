@@ -3,16 +3,16 @@
 :root{
   /* Shared Studio design system. */
   --bg:#FAFAF8; --panel:#ffffff; --panel2:#F3F5F8; --row:#EDF0F4; --rowsel:#E8F1FF;
-  --text:#1B2030; --text2:#414853; --muted:#616B7B; --faint:#697487; --chev:#AAAEB4;
+  --text:#1B2030; --text2:#414853; --muted:#616B7B; --faint:#606D80; --chev:#737D8A;
   --accent:#006DE2; --accent-deep:#005ECB; --accent-soft:#DCEDFF; --accent-pill:#E8F1FF;
-  --green:#2EB45C; --green-deep:#1C8742; --green-soft:#D5F5DA;
+  --green:#2EB45C; --green-deep:#126D34; --green-soft:#D5F5DA;
   --dark:#06090E; --toast:#1B222B; --border:#E1E5EA; --divider:#EEF0F3; --err:#C8321F;
   --shadow:0 1px 2px rgba(15,25,50,.05);
 }
 :root[data-theme="dark"]{
   --bg:#13151C; --panel:#1C1F29; --panel2:#1d212b; --row:#1d212b; --rowsel:#243049;
-  --text:#e6e9ef; --text2:#c2c8d4; --muted:#A5ADC0; --faint:#6b7488; --chev:#5a6274;
-  --accent:#2871DB; --accent-deep:#90BAFF; --accent-soft:#22304d; --accent-pill:#22304d;
+  --text:#e6e9ef; --text2:#c2c8d4; --muted:#A5ADC0; --faint:#9BA5B9; --chev:#929DAF;
+  --accent:#1B69D2; --accent-deep:#90BAFF; --accent-soft:#22304d; --accent-pill:#22304d;
   --green:#3ecf6b; --green-deep:#6fe08f; --green-soft:#1a2b1f;
   --dark:#06090E; --toast:#2b323d; --border:#2a2f3a; --divider:#22262f; --err:#ff6b6b;
   --shadow:0 1px 2px rgba(0,0,0,.3);
@@ -48,5 +48,7 @@ button,input,select,textarea{font:inherit} button,a,input,select{touch-action:ma
 .pswp__img:not(.pswp__img--placeholder){object-fit:contain}
 .pswp__fh-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-size:13px;line-height:60px;padding:0 12px}
 .pswp__button--fh-download,.pswp__button--fh-share,.pswp__button--fh-album{width:auto!important;padding:0 12px!important;color:#fff!important;font-size:13px!important}
-.pswp__button--fh-trash{color:#fff}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
+.pswp .pswp__top-bar{background:linear-gradient(to bottom,#050a12b3,transparent)}
+.pswp .pswp__button--fh-trash,.pswp .pswp__button--fh-trash .pswp__icn{color:#fff;fill:#fff;stroke:transparent}
 @media(max-width:700px){.pswp__fh-name{display:none}.pswp__button--fh-download,.pswp__button--fh-share,.pswp__button--fh-album{font-size:11px!important;padding:0 7px!important}}

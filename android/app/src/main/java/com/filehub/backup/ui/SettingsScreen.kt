@@ -54,6 +54,13 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val text = LocalAppResources.current
+    var showDevices by remember { mutableStateOf(false) }
+    var optionsExpanded by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(prefs.deviceReports) }
+    if (showDevices) DevicesDialog(reporting, onReporting = { enabled ->
+        prefs.deviceReports = enabled
+        reporting = prefs.deviceReports
+    }) { showDevices = false }
     var showMaintenance by remember {mutableStateOf(false)}
     if(showMaintenance)MaintenanceDialog(prefs){showMaintenance=false}
     var auto by remember { mutableStateOf(prefs.auto) }
@@ -151,10 +158,6 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
             letterSpacing = (-0.5).sp, color = Fh.Text,
         )
 
-        FhCard(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).fillMaxWidth()) {
-            LanguagePicker(Modifier.padding(18.dp))
-        }
-
         // ── Server status ──
         FhCard(Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp).fillMaxWidth()) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -189,17 +192,6 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
             }
         }
 
-        FhCard(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Text(appString(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, color = Fh.Text)
-                Spacer(Modifier.height(4.dp))
-                Text(appString(R.string.settings_system_theme_help), style = MaterialTheme.typography.bodySmall, color = Fh.Muted)
-                Spacer(Modifier.height(14.dp))
-                FhSegmented(AppearanceMode.entries.map { it.value to appString(it.label) }, appearance.mode.value,
-                    onSelect = { appearance.select(AppearanceMode.from(it)) })
-            }
-        }
-
         // ── Autosync ──
         FhCard(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
@@ -218,7 +210,24 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
                     fontFamily = Golos, fontSize = 12.5.sp, lineHeight = 18.sp, color = Fh.Muted,
                 )
 
+                if (!auto) localStatus?.let { Text(appString(it), color = MaterialTheme.colorScheme.error) }
                 if (auto) {
+                    Spacer(Modifier.height(18.dp))
+                    SettingsPrimaryButton(appString(R.string.backup_sync_now)) {
+                        val started = Backup.runNow(ctx)
+                        localStatus = if (started) R.string.backup_started else R.string.backup_https_required
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        localStatus?.let { text.getString(it) } ?: status.ifBlank { text.getString(R.string.backup_not_started) },
+                        Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                        fontFamily = Golos, fontSize = 12.5.sp, lineHeight = 18.sp, color = Fh.Muted,
+                    )
+                    TextButton(onClick = { optionsExpanded = !optionsExpanded }, modifier = Modifier.fillMaxWidth()) {
+                        Text(appString(if (optionsExpanded) R.string.backup_hide_options else R.string.backup_show_options))
+                    }
+                }
+                if (auto && optionsExpanded) {
                     Spacer(Modifier.height(16.dp))
                     HorizontalDivider(color = Fh.Divider, thickness = 1.dp)
                     Spacer(Modifier.height(16.dp))
@@ -284,24 +293,21 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
                         if (wifiOnly) appString(R.string.backup_wifi_help) else appString(R.string.backup_mobile_help),
                         fontFamily = Golos, fontSize = 12.sp, lineHeight = 17.sp, color = Fh.Muted,
                     )
-
-                    Spacer(Modifier.height(18.dp))
-                    SettingsPrimaryButton(appString(R.string.backup_sync_now)) {
-                        val started = Backup.runNow(ctx)
-                        localStatus = if (started) R.string.backup_started else R.string.backup_https_required
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        localStatus?.let { text.getString(it) } ?: status.ifBlank { text.getString(R.string.backup_not_started) },
-                        Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-                        fontFamily = Golos, fontSize = 12.5.sp, lineHeight = 18.sp, color = Fh.Muted,
-                    )
                 }
             }
         }
 
         FhCard(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                TextButton(onClick = { showDevices = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(appString(R.string.devices_title))
+                        Text(appString(if (reporting) R.string.devices_enabled else R.string.devices_disabled),
+                            color = Fh.Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+                }
+                HorizontalDivider(color = Fh.Divider, modifier = Modifier.padding(horizontal = 10.dp))
                 TextButton(onClick = { showMaintenance = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(appString(R.string.backup_management), modifier = Modifier.weight(1f))
                     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
@@ -368,6 +374,22 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(appString(R.string.action_allow), fontFamily = Golos, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Fh.AccentDeep)
+            }
+        }
+
+        Box(Modifier.padding(start = 18.dp, top = 18.dp)) { FhSectionLabel(appString(R.string.settings_interface)) }
+        FhCard(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).fillMaxWidth()) {
+            LanguagePicker(Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+        }
+
+        FhCard(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                Text(appString(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, color = Fh.Text)
+                Spacer(Modifier.height(4.dp))
+                Text(appString(R.string.settings_system_theme_help), style = MaterialTheme.typography.bodySmall, color = Fh.Muted)
+                Spacer(Modifier.height(14.dp))
+                FhSegmented(AppearanceMode.entries.map { it.value to appString(it.label) }, appearance.mode.value,
+                    onSelect = { appearance.select(AppearanceMode.from(it)) })
             }
         }
 
@@ -447,7 +469,7 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
                         scope.launch {
                             val loader = coil.Coil.imageLoader(ctx)
                             val revoked = withContext(Dispatchers.IO) { Net.revokeSession() }
-                            Backup.setAuto(ctx, false); prefs.logout(); Net.clear()
+                            Backup.setAuto(ctx, false); OfflineFolders.suspendAccount(ctx); prefs.logout(); Net.clear()
                             androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork("filehub-manual")
                             androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork("filehub-manual-retry")
                             loader.memoryCache?.clear()

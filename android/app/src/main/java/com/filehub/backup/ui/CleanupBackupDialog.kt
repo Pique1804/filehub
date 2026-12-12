@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.filehub.backup.Api
 import com.filehub.backup.BackupCopyState
 import com.filehub.backup.BackupHealth
+import com.filehub.backup.DeviceReports
+import com.filehub.backup.Prefs
 import com.filehub.backup.FreeSpace
 import com.filehub.backup.Net
 import com.filehub.backup.R
@@ -142,6 +144,15 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
     }
 
     val result = review
+    val reviewedAlbums = remember { Prefs(ctx).selectedAlbums }
+    LaunchedEffect(result) {
+        if (result?.available == true && health?.fileChecks == true && Prefs(ctx).deviceReports && FreeSpace.sameScope(ctx, result)) {
+            val sample = DeviceReports.sample(result.verified.filter {
+                reviewedAlbums.isEmpty() || it.item.album in reviewedAlbums
+            }.map { it.independentCopy })
+            if (sample != null) DeviceReports.report(ctx, result.scope, reviewedAlbums, sample = sample)
+        }
+    }
     val now = remember(result) { System.currentTimeMillis() / 1000 }
     val verified = result?.verified.orEmpty()
     val albums = remember(verified) { verified.map { it.item.album }.distinct().sorted() }

@@ -110,6 +110,7 @@ fun AlbumsScreen(onOpenPhotos: (List<Photo>, Int) -> Unit, onClose: () -> Unit) 
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var open by remember { mutableStateOf<Album?>(null) }
+    var smart by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
 
     fun reload() { scope.launch { loading = true; albums = withContext(Dispatchers.IO) { Api.albums() }; loading = false } }
@@ -129,6 +130,9 @@ fun AlbumsScreen(onOpenPhotos: (List<Photo>, Int) -> Unit, onClose: () -> Unit) 
                             fontFamily = Golos, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.5).sp, color = Fh.Text)
                         FhRoundButton(onClick = { creating = true }) { Icon(Icons.Outlined.Add, appString(R.string.photo_ui_new_album), Modifier.size(18.dp), tint = Fh.Text2) }
+                    }
+                    FilledTonalButton(onClick = { smart = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
+                        Text(appString(R.string.smart_title))
                     }
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Fh.Accent, trackColor = Fh.AccentSoft)
                     if (!loading && albums.isEmpty()) Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
@@ -157,6 +161,7 @@ fun AlbumsScreen(onOpenPhotos: (List<Photo>, Int) -> Unit, onClose: () -> Unit) 
         }
     }
 
+    if (smart) SmartAlbumsDialog(onOpenPhotos) { smart = false }
     if (creating) TextPrompt(appString(R.string.photo_ui_album_name), "") { name ->
         creating = false
         if (!name.isNullOrBlank()) scope.launch { withContext(Dispatchers.IO) { Api.albumCreate(name) }; reload() }

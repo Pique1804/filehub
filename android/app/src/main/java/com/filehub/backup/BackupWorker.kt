@@ -118,6 +118,9 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
         val names=HashMap<String,String>()
         var completedGeneration=Backup.generation(ctx)
         var retryDeadline: Long? = null
+        var scanned = emptyList<MediaScanner.Item>()
+        var scannedAlbums = emptySet<String>()
+        var retryKeys = emptySet<String>()
         val processed=HashSet<String>()
         val networkLost=AtomicBoolean(false)
         fun progressKey(item: MediaScanner.Item)="${item.backupKey}|${item.size}|${item.modified}"
@@ -221,7 +224,9 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
                 try {
                     do {
                         val generation = Backup.generation(ctx)
-                        val items = MediaScanner.scan(ctx, p.selectedAlbums)
+                        scannedAlbums = p.selectedAlbums
+                        val items = MediaScanner.scan(ctx, scannedAlbums)
+                        scanned = items
                         transferPending(items, ledger.all(scope))
                         if (!networkLost.get()) {
                             val cutoff = System.currentTimeMillis() - ReceiptVerification.MAX_AGE_MS
@@ -253,7 +258,9 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
                                 transferPending(items.filter { it.backupKey in missing }, ledger.all(scope))
                             }
                         }
-                        retryDeadline = ledger.nextRetry(scope, items)
+                        val retries = ledger.retryDeadlines(scope, items)
+                        retryDeadline = retries.values.minOrNull()
+                        retryKeys = retries.keys
                         completedGeneration=generation
                     } while(!networkLost.get() && Backup.generation(ctx)!=generation)
                 } finally { ticker.cancel() }
@@ -267,6 +274,10 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
             synchronized(monitor){finalPhase=p.status}
             publish()
             Backup.acknowledge(ctx,completedGeneration)
+            if (p.deviceReports && !networkLost.get()) {
+                val counts = if (DeviceReports.canRead(ctx)) DeviceReports.count(scanned, remaining, retryKeys) else DeviceCounts()
+                DeviceReports.report(ctx, scope, scannedAlbums, counts, synced = true)
+            }
             // WorkManager persists this continuation even when auto-backup is disabled or the app exits.
             if(networkLost.get())Backup.retryLater(ctx,30000)
             else if(verificationPending>0) return Result.retry()

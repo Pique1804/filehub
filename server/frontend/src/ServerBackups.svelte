@@ -94,6 +94,13 @@
   </header>
   {#if form}
     <form onsubmit={save}>
+      {#if view.lastRun}
+        {#if view.lastRun.state !== 'idle' && !view.lastRunMatchesSettings}
+          <p>{t('backupPreviousSettings')}</p>
+        {/if}
+        <p role="status">{t('backupState.' + view.lastRun.state)}{#if view.lastRun.completed} · {new Date(view.lastRun.completed * 1000).toLocaleString(locale)}{/if}</p>
+        {#if view.lastRun.message}<p>{view.lastRun.message}</p>{/if}
+      {/if}
       <label class="enabled"><input type="checkbox" bind:checked={form.enabled}> {t('backupScheduled')}</label>
       {#if view.legacyDatabaseSnapshots}
         <p>{t('backupLegacy')}</p>
@@ -132,12 +139,8 @@
           <p>{t('backupNextRun', {date:scheduleDate(view.nextRun),zone:view.timeZone})}</p>
         {/if}
       </section>
-      {#if view.lastRun}
-        {#if view.lastRun.state !== 'idle' && !view.lastRunMatchesSettings}
-          <p>{t('backupPreviousSettings')}</p>
-        {/if}
-        <p role="status">{t('backupState.' + view.lastRun.state)}{#if view.lastRun.completed} · {new Date(view.lastRun.completed * 1000).toLocaleString(locale)}{/if}</p>
-        {#if view.lastRun.message}<p>{view.lastRun.message}</p>{/if}
+      {#if !form.folders.length || !form.destination.source || !form.days.length}
+        <p role="status">{t('backupChooseHint')}</p>
       {/if}
       {#if notice}<p role="status">{t(notice)}</p>{/if}
       <footer>

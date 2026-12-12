@@ -158,7 +158,11 @@ fun AppTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalAppearance provides appearance) {
         ProvideAppLanguage {
             MaterialTheme(colorScheme = colors, typography = FhTypography, shapes = androidx.compose.material3.Shapes(
-                small = Fh.TileShape, medium = Fh.CardShape, large = Fh.CardShape, extraLarge = Fh.CardShape), content = content)
+                small = Fh.TileShape, medium = Fh.CardShape, large = Fh.CardShape, extraLarge = Fh.CardShape)) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides colors.onBackground, content = content
+                )
+            }
         }
     }
 }

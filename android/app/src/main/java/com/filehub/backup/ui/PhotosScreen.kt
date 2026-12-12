@@ -47,9 +47,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudQueue
@@ -241,11 +241,6 @@ fun PhotosScreen() {
     val backupInfo = activeBackup(workInfos)
     val syncRunning = backupInfo?.state == WorkInfo.State.RUNNING
     val lifecycle=LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle,local) {
-        val observer=LifecycleEventObserver {_,event->local.visible(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED));if(event==Lifecycle.Event.ON_RESUME)local.refresh(force=true)}
-        lifecycle.addObserver(observer);local.visible(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
-        onDispose {lifecycle.removeObserver(observer);local.visible(false)}
-    }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while(true){online=withContext(Dispatchers.IO){Api.isOnline()};delay(30_000)}
@@ -395,7 +390,7 @@ fun PhotosScreen() {
     LaunchedEffect(grouped) {
         pendingAnchor?.let {key->
             val section=grouped.sections.indexOfFirst {it.key<=key}.coerceAtLeast(0)
-            grouped.sections.getOrNull(section)?.let {gridState.scrollToItem(it.itemStart+(if(memories.isNotEmpty()&&!favFilter)1 else 0)+(if(libTotal>0)1 else 0))}
+            grouped.sections.getOrNull(section)?.let {gridState.scrollToItem(it.itemStart+(if(memories.isNotEmpty()&&!favFilter)1 else 0))}
             pendingAnchor=null
         }
     }
@@ -464,15 +459,31 @@ fun PhotosScreen() {
                 } else {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
                         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(appString(R.string.nav_photos), Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Fh.Text, letterSpacing = (-0.5).sp, maxLines = 2)
-                            // status pill = the old cloud button: shows backup state, opens the sync sheet
-                            Surface(onClick = { showSync = true }, shape = Fh.TileShape, color = Fh.Card) {
+                            Column(Modifier.weight(1f)) {
+                                Text(appString(R.string.nav_photos), fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                                    color = Fh.Text, letterSpacing = (-0.5).sp, maxLines = 2)
+                                if (searchResults == null && libTotal > 0) {
+                                    val count = appQuantity(R.plurals.photo_ui_image_count, libImages)
+                                    val videos = if (libVideos > 0) " · " + appQuantity(R.plurals.photo_ui_video_count, libVideos) else ""
+                                    Text(count + videos, fontSize = 12.sp, color = Fh.Muted)
+                                }
+                            }
+                            Surface(onClick = { showSync = true }, shape = Fh.TileShape, color = Fh.Card,
+                                modifier = Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * .48f).dp)) {
                                 Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    val dot = when { syncRunning -> Fh.Accent; online -> Fh.Green; else -> Fh.Track }
+                                    val (label, dot) = when {
+                                        syncRunning -> appString(R.string.photo_ui_uploading) to Fh.Accent
+                                        !auto -> appString(R.string.backup_sync_disabled) to Fh.Muted
+                                        !online -> appString(R.string.backup_offline) to MaterialTheme.colorScheme.error
+                                        backedUpCount >= 0 && mediaTotal > backedUpCount ->
+                                            appString(R.string.sync_pending, mediaTotal - backedUpCount) to Fh.Accent
+                                        backupInfo?.state == WorkInfo.State.ENQUEUED ->
+                                            appString(R.string.backup_sync_queued) to Fh.Accent
+                                        else -> appString(R.string.backup_sync_enabled) to Fh.Accent
+                                    }
                                     Box(Modifier.size(8.dp).background(dot, CircleShape))
                                     Spacer(Modifier.width(7.dp))
-                                    Text(when { syncRunning -> appString(R.string.photo_ui_uploading); online -> appString(R.string.photo_ui_online); else -> appString(R.string.backup_offline) },
-                                        fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Fh.Text2)
+                                    Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Fh.Text2)
                                 }
                             }
                         }
@@ -515,13 +526,13 @@ fun PhotosScreen() {
                             )
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { showAlbums = true }) { Text(appString(R.string.photo_ui_albums)) }
+                            TextButton(onClick = { showMap = true }) { Text(appString(R.string.photo_ui_places)) }
                             TextButton(onClick = { showDatePicker = true }, enabled = grouped.sections.isNotEmpty()) { Text(appString(R.string.photo_ui_jump_to_date)) }
-                            FhRoundButton(onClick = { showAlbums = true }) { Icon(Icons.Outlined.PhotoAlbum, appString(R.string.photo_ui_albums), Modifier.size(18.dp), tint = Fh.Text2) }
-                            FhRoundButton(onClick = { showMap = true }) { Icon(Icons.Outlined.Map, appString(R.string.photo_ui_places), Modifier.size(18.dp), tint = Fh.Text2) }
-                            FhRoundButton(onClick = { favFilter = !favFilter }) {
-                                Icon(if (favFilter) Icons.Filled.Star else Icons.Outlined.StarBorder, appString(R.string.photo_ui_favorites),
-                                    Modifier.size(18.dp), tint = if (favFilter) Fh.Accent else Fh.Text2)
+                            IconButton(onClick = { favFilter = !favFilter }) {
+                                Icon(if (favFilter) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, appString(R.string.photo_ui_favorites),
+                                    Modifier.size(22.dp), tint = if (favFilter) Fh.Accent else Fh.Text2)
                             }
                         }
                         Spacer(Modifier.height(4.dp))
@@ -573,7 +584,7 @@ fun PhotosScreen() {
                                 acc *= event.calculateZoom()
                                 val target = (startCols / acc).roundToInt().coerceIn(2, 6)
                                 if (target != cols.value) {
-                                    val leading=(if(memories.isNotEmpty()&&!favFilter)1 else 0)+(if(libTotal>0)1 else 0)
+                                    val leading=(if(memories.isNotEmpty()&&!favFilter)1 else 0)
                                     val item=gridState.layoutInfo.visibleItemsInfo.firstOrNull {it.contentType=="photo"}?.index
                                     pendingAnchor=if((cols.intValue>=6)!=(target>=6))item?.let {groupedState.value.sectionAt((it-leading).coerceAtLeast(0))?.key}?.let {if(target>=6)it.take(7) else it.take(7)+"-31"} else null
                                     cols.intValue=target; prefs.gridCols=target
@@ -617,16 +628,6 @@ fun PhotosScreen() {
                                     }
                                     Spacer(Modifier.height(2.dp))
                                 }
-                            }
-                        }
-                        if (searchResults == null && (libImages + libVideos) > 0) {
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "lib_count", contentType = "count") {
-                                val imageCount = appQuantity(R.plurals.photo_ui_image_count, libImages)
-                                val txt = if (libVideos > 0) {
-                                    "$imageCount · ${appQuantity(R.plurals.photo_ui_video_count, libVideos)}"
-                                } else imageCount
-                                Text(txt, Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
-                                    fontSize = 13.sp, color = Fh.Muted)
                             }
                         }
                         if (searchResults != null) {
@@ -687,8 +688,7 @@ fun PhotosScreen() {
                         }
                     }
                     if (searchResults == null) {
-                        val leadingItems = (if (memories.isNotEmpty() && !favFilter) 1 else 0) +
-                            (if ((libImages + libVideos) > 0) 1 else 0)
+                        val leadingItems = (if (memories.isNotEmpty() && !favFilter) 1 else 0)
                         DateScrubber(gridState, grouped, leadingItems, sectionLabel)
                     }
                 }
@@ -706,8 +706,7 @@ fun PhotosScreen() {
                     val monthMode = prefs.gridCols >= 6
                     val key = if (monthMode) YearMonth.from(date).toString() else date.toString()
                     val section = grouped.sections.indexOfFirst { it.key <= key }.let { if (it < 0) grouped.sections.lastIndex else it }
-                    val leading = (if (memories.isNotEmpty() && searchResults == null && !favFilter) 1 else 0) +
-                        (if (searchResults == null && (libImages + libVideos) > 0) 1 else 0)
+                    val leading = (if (memories.isNotEmpty() && searchResults == null && !favFilter) 1 else 0)
                     scope.launch { gridState.scrollToItem(grouped.headerPositions[section].first + leading) }
                 }
             }

@@ -103,6 +103,29 @@ func TestLibraryDeviceReportBounds(t *testing.T) {
 	f.library(t, "owner", "devices/report", `{"id":"phone-001","name":"phone"}`, 200)
 }
 
+func TestServerCopySummaryIsSeparateAndPrivate(t *testing.T) {
+	f := libraryFixture(t)
+	status := filepath.Join(t.TempDir(), "status.json")
+	t.Setenv("FILEHUB_ORIGINAL_BACKUP_STATUS", status)
+	if err := os.WriteFile(status, []byte(`{"files":18,"completed":1,"state":"ok","checksumVerified":true,"destination":"private/path","databaseSnapshot":"night.db"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	public := f.library(t, "owner", "devices", "", 200)
+	if strings.Contains(public, "serverBackup") {
+		t.Fatal(public)
+	}
+	f.mux.HandleFunc("/api/backup/health", requireAuth((&managedBackup{}).health))
+	health := f.library(t, "owner", "backup/health", "", 200)
+	if !strings.Contains(health, `"stale":true`) || strings.Contains(health, "private/path") || strings.Contains(health, "night.db") || strings.Contains(health, `"files"`) {
+		t.Fatal(health)
+	}
+	admin := f.library(t, "admin", "devices", "", 200)
+	if !strings.Contains(admin, `"files":18`) || !strings.Contains(admin, `"stale":true`) ||
+		strings.Contains(admin, "private/path") || strings.Contains(admin, "night.db") {
+		t.Fatal(admin)
+	}
+}
+
 func setSmartPhotos(t *testing.T) {
 	t.Helper()
 	date := time.Date(2026, 8, 7, 23, 59, 59, 0, time.Local)

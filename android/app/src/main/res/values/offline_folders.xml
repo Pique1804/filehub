@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_folder_title">Офлайн-папки</string>
+    <string name="offline_folder_local_only">Нет на сервере при последней сверке</string>
+    <string name="offline_folder_pin">Держать папку офлайн</string>
+    <string name="offline_folder_stop">Отключить обновление</string>
+    <string name="offline_folder_stop_title">Перестать обновлять папку?</string>
+    <string name="offline_folder_stop_detail">Все скачанные файлы останутся на телефоне в разделе «Загрузки». Копии на сервере не изменятся.</string>
+    <string name="offline_folder_detail">Новые и изменённые файлы во всех подпапках будут обновляться примерно раз в час по безлимитному Wi-Fi. Удалённые на сервере файлы останутся на телефоне.</string>
+    <string name="offline_folder_limit">Лимит папки на телефоне</string>
+    <string name="offline_folder_overlap">Папка уже входит в офлайн-подборку или содержит другую офлайн-папку. Измените выбор в разделе «Загрузки».</string>
+    <string name="offline_folder_change">Выбрать другой лимит</string>
+    <string name="offline_folder_refresh">Обновить</string>
+    <string name="offline_folder_files">Показать файлы</string>
+    <string name="offline_folder_all">Все загрузки</string>
+    <string name="offline_folder_total">На телефоне файлов — %1$d · %2$s из %3$s</string>
+    <string name="offline_folder_checked">Последняя успешная сверка — %1$s</string>
+    <string name="offline_folder_wait">В очереди · только безлимитный Wi-Fi</string>
+    <string name="offline_folder_never">Папка ещё не проверена</string>
+    <string name="offline_folder_scanning">Проверка содержимого…</string>
+    <string name="offline_folder_progress">Обработано %1$d из %2$d</string>
+    <string name="offline_folder_kept">Только на телефоне после сверки — %1$d. Обновления этих файлов не ожидаются.</string>
+    <string name="offline_folder_limit_error">Содержимое вместе со старыми копиями превышает лимит папки.</string>
+    <string name="offline_folder_large_error">Слишком большая папка. Выберите подпапку до %1$d файлов и каталогов.</string>
+    <string name="offline_folder_space_error">Недостаточно места на телефоне. Освободите место и повторите обновление.</string>
+    <string name="offline_folder_access_error">Проверьте доступ к папке. Возможно, файлы переименовали или переместили.</string>
+    <string name="offline_folder_wifi_error">Ожидание безлимитного Wi-Fi</string>
+    <string name="offline_folder_network_error">Для обновления нужен HTTPS или прямое подключение к локальному IPv4-адресу сервера без прокси.</string>
+    <string name="offline_folder_changed_error">Содержимое менялось во время загрузки. Повторите проверку.</string>
+    <string name="offline_folder_sync_error">Не удалось обновить папку. Проверьте подключение и вход на сервер.</string>
+</resources>

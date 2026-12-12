@@ -1,17 +1,20 @@
 <script>
+  import DevicesPanel from './DevicesPanel.svelte';
+  import { backupSummary } from './ui-state.js';
   import Icon from './Icon.svelte';
   import TMDBSettings from './TMDBSettings.svelte';
   import VisualSearchSettings from './VisualSearchSettings.svelte';
 
   let {
     t, currentUser, currentRole, language, onlanguagechange, onclose, section, sections, onsection,
-    accountActions, serverActions,
+    accountActions, serverActions, locale, format, editingServer, androidDownloadAvailable, androidDownloadUrl,
     theme = $bindable(), view = $bindable(), clickMode = $bindable(), selectionMode = $bindable(),
   } = $props();
 
   const sectionDetails = {
     interface: { icon: 'settings', hint: 'settingsInterfaceHint' },
     files: { icon: 'folder', hint: 'settingsFilesHint' },
+    devices: { icon: 'storage', hint: 'devicesHint' },
     account: { hint: 'settingsAccountHint' },
     server: { icon: 'storage', hint: 'settingsServerHint' },
   };
@@ -22,13 +25,44 @@
   ];
   const initial = $derived(Array.from(currentUser)[0]?.toUpperCase() || '');
   const roleLabel = $derived(currentRole === 'admin' ? 'administrator' : currentRole === 'viewer' ? 'readOnly' : 'user');
+  let backup = $state.raw(null), health = $state.raw(null), pendingUploads = $state(null);
+  let checking = $state(false);
+  $effect(() => {
+    if (section !== 'server' || currentRole !== 'admin' || editingServer) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    checking = true;
+    async function read(path) {
+      try {
+        const response = await fetch(path, {signal,cache:'no-store'});
+        if (response.ok) return await response.json();
+      } catch {}
+      return null;
+    }
+    Promise.all([read('/api/admin/backup/settings'),read('/api/backup/health'),read('/api/admin/uploads')])
+      .then(([view, status, uploads]) => {
+        if (signal.aborted) return;
+        backup = view;
+        health = status;
+        pendingUploads = uploads?.count ?? null;
+        checking = false;
+      });
+    return () => controller.abort();
+  });
 </script>
 
 {#snippet actionList(actions)}
   <div class="actions">
     {#each actions as action (action.label)}
       <button type="button" class:danger={action.danger} onclick={action.run}>
-        <span>{t(action.label)}</span>
+        <span>{t(action.label)}
+          {#if action.label === 'backup'}
+            <small>{checking ? t('loading') : backupSummary(backup, locale, t, health)}</small>
+          {:else if action.label === 'partialUploads'}
+            <small>{checking ? t('loading') : pendingUploads == null ? t('statusUnavailable') :
+              pendingUploads ? t('partialCount',{n:format.number(pendingUploads)}) : t('partialEmptyShort')}</small>
+          {/if}
+        </span>
         {#if !action.danger}<Icon name={action.icon || 'next'} size={17} />{/if}
       </button>
     {/each}
@@ -85,11 +119,19 @@
               </select>
             </div>
           </div>
+          {#if androidDownloadAvailable}
+            <a class="android" href={androidDownloadUrl} download="filehub.apk">
+              <Icon name="download"/>{t('downloadAndroidApp')}
+            </a>
+          {/if}
+        {:else if section === 'devices'}
+          <DevicesPanel {t} {locale} {format} admin={currentRole==='admin'}/>
         {:else if section === 'files'}
           <div class="surface">
             <div class="preference">
               <label for="settings-file-view">{t('settingsFileView')}</label>
               <select id="settings-file-view" bind:value={view}>
+                <option value="auto">{t('viewAuto')}</option>
                 <option value="grid">{t('viewGrid')}</option>
                 <option value="list">{t('viewList')}</option>
               </select>
@@ -154,7 +196,7 @@
     color: var(--text2);
   }
   .back:hover { background: var(--row); color: var(--text); }
-  .sections { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 24px; }
+  .sections { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 24px; }
   .sections button {
     display: flex;
     align-items: flex-start;
@@ -309,7 +351,14 @@
   @media (min-width: 1400px) {
     .settings-page { padding-inline: 40px; }
   }
+  .actions small { display:block; font-size:13px; font-weight:400; margin-top:4px; color:var(--muted); }
+  .android { display:flex; align-items:center; gap:10px; min-height:48px; color:var(--accent-deep); text-decoration:none; padding:8px 12px; }
+  .android:hover { text-decoration:underline; }
+  @media (min-width:1061px) and (max-width:1380px) {
+    .sections button { flex-direction:column; gap:6px; }
+  }
   @media (max-width: 1060px) {
+    .sections button:last-child { grid-column:1/-1; }
     .sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .sections button { min-height: 64px; align-items: center; }
   }

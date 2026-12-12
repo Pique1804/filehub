@@ -1,4 +1,5 @@
 <script>
+  import { fileLabel } from './ui-state.js';
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
 
@@ -139,6 +140,11 @@
   }}
 />
 
+{#snippet visibleName(result)}
+  {@const [stem, suffix] = fileLabel(result.name, result.isDir)}
+  <span class="name"><span>{stem}</span>{#if suffix}<span>{suffix}</span>{/if}</span>
+{/snippet}
+
 {#snippet typeBadge(result)}
   {@const badge = extInfo(result.name)}
   <span class="type-badge" style:background={result.isDir ? 'var(--accent-pill)' : badge.tint}
@@ -221,7 +227,7 @@
                 ondblclick={() => ondoubleclick?.(result)} oncontextmenu={(event) => rightClick(event, result)}>
                 {@render thumbnail(result, false)}
                 <span class="file-label">
-                  <span class="name">{result.name}</span>
+                  {@render visibleName(result)}
                   {#if result.owner}<span class="owner" title={t('fileOwnerLabel',{owner:result.owner})}>{t('fileOwnerLabel',{owner:result.owner})}</span>{/if}
                   {#if detail}<span class="mobile-folder">{detail}</span>{/if}
                 </span>
@@ -253,7 +259,7 @@
                 ondblclick={() => ondoubleclick?.(result)} oncontextmenu={(event) => rightClick(event, result)}>
                 {@render thumbnail(result, !group.compact)}
                 <span class="tile-label">
-                  <span class="name">{result.name}</span>
+                  {@render visibleName(result)}
                   {#if !directory}
                     <span class="folder" title={location(result)}><Icon name="folder" size={15}/><span>{location(result)}</span></span>
                   {:else if !result.isDir}<span class="folder">{fmtSize(result.size)}</span>{/if}
@@ -322,7 +328,9 @@
   .file-name:hover .name{color:var(--accent-deep)}
   .file-label,.tile-label{display:block;min-width:0}
   .name,.folder>span,.mobile-folder{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .name{font-weight:570}
+  .name{font-weight:570;display:flex;min-width:0}
+  .name>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .name>span+span{flex:none}
   .folder{display:flex;min-width:0;gap:6px;align-items:center;color:var(--muted)}
   .mobile-folder{display:none;color:var(--muted);font-size:12px}
   .thumbnail{
@@ -388,7 +396,11 @@
     .compact-headings .sort-heading{min-height:36px}
     .mobile-folder{display:block}
     .file-table th,.file-table td{padding-inline:9px}
-    .file-table .actions{width:47px;padding-inline:5px}
+    .file-table .actions{width:50px;padding-inline:3px}
+    .tile{grid-template-columns:minmax(0,1fr) 44px}
+    .more{width:44px;height:44px}
+    .tile-label,.tile.compact .tile-open{padding-inline-end:48px}
+    .tile .more{margin-bottom:0}
     .file-tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,144px),1fr))}
     .tile-label{padding-inline-start:8px}
   }

@@ -125,7 +125,40 @@ func handleDevices(w http.ResponseWriter, r *http.Request) {
 		personalError(w)
 		return
 	}
-	writeJSON(w, map[string]any{"devices": devices})
+	response := map[string]any{"devices": devices}
+	if account.role == "admin" && account.folders == nil {
+		// Release the DB connection before legacyBackupHealth counts jobs.
+		rows.Close()
+		if summary := serverCopySummary(legacyBackupHealth()); summary != nil {
+			response["serverBackup"] = summary
+		}
+	}
+	writeJSON(w, response)
+}
+
+// This reports the server job as a whole. It cannot prove the presence of
+// any individual phone file, nor is it used by the cleanup eligibility API.
+func serverCopySummary(status map[string]any) map[string]any {
+	state, _ := status["state"].(string)
+	switch state {
+	case "copying", "checking", "running":
+		state = "running"
+	case "ok", "error":
+	default:
+		return nil
+	}
+	completed, _ := status["lastSuccessfulCompleted"].(float64)
+	if completed == 0 {
+		completed, _ = status["completed"].(float64)
+	}
+	files, known := status["files"].(float64)
+	if !known {
+		files = -1
+	}
+	verified, _ := status["checksumVerified"].(bool)
+	stale, _ := status["stale"].(bool)
+	return map[string]any{"state": state, "files": files, "completed": completed,
+		"stale": stale, "checksumVerified": state == "ok" && verified}
 }
 
 func handleDeviceRemove(w http.ResponseWriter, r *http.Request) {

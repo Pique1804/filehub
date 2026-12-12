@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.40.30
+
+- See the last sync, pending files and errors for each phone in My devices. Enable reports separately for each Android account. The server's backup job and checks of individual phone files are shown separately.
+- Pin a folder for offline use on Android. Refresh over unmetered Wi-Fi, set a storage limit and keep saved copies when a file disappears from the server.
+- Preview and save private smart albums by date, location, media type or path on Android and the web. Results follow changes to the timeline and current folder access.
+- Improve dark mode contrast and photo backup status, keep file actions clear of row menus, and simplify navigation and backup settings. The web file browser adapts to narrow screens and keeps extensions visible.
+
 ## 1.40.29
 
 - Cross-volume moves verify the staged copy and stop on changes to the source. Files added while a folder is moving are preserved.
