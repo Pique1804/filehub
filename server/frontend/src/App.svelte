@@ -2078,7 +2078,7 @@
             </div>
           {:else}
           <form class="photo-search searchbox" class:expanded={photoPanel==='search'} onsubmit={(e)=>{e.preventDefault();void searchPhotos();}}>
-            <Icon name="search" size={20}/><input aria-label={t('photoSearchLabel')} bind:this={photoSearchField} bind:value={photoQuery} placeholder={t('photoSearchPlaceholder')} minlength="2"/><button type="submit" class="round" aria-label={t('find')}><Icon name="next" size={20}/></button>
+            <Icon name="search" size={20}/><input aria-label={t('photoSearchLabel')} bind:this={photoSearchField} bind:value={photoQuery} placeholder={t('photoSearchPlaceholder')} title={t('photoSearchHint')} minlength="2"/><button type="submit" class="round" aria-label={t('find')}><Icon name="next" size={20}/></button>
             {#if photoQuery}<button type="button" class="round" aria-label={t('clearSearch')} onclick={()=>{photoQuery='';void searchPhotos();}}><Icon name="close" size={18}/></button>{/if}
           </form>
           {/if}
