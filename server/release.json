@@ -1,11 +1,10 @@
 {
-  "version": "1.40.30",
-  "androidVersion": "1.40.30",
-  "releaseDate": "2026-12-12",
+  "version": "1.40.31",
+  "androidVersion": "1.40.31",
+  "releaseDate": "2026-12-13",
   "changes": [
-    "Show device sync status and distinguish server receipts from second-copy checks",
-    "Pin folders on Android for offline use and refresh them over Wi-Fi",
-    "Save private smart albums by date, location, media type and path",
-    "Improve file navigation, upload controls, dark mode and backup visibility on web and Android"
+    "Start a new Android photo upload or manual sync while a previous retry is waiting",
+    "Keep active transfers running and respect Wi-Fi and battery settings",
+    "Show the next retry time and refresh photo counts after partial verification"
   ]
 }
