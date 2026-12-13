@@ -37,7 +37,7 @@
     <string name="backup_not_started">Sync has not run yet</string>
     <string name="backup_partial_permission">Only the selected photos and videos are accessible. Other items will not be backed up.</string>
     <string name="backup_permission_needed">Allow access to photos or videos to use automatic upload.</string>
-    <string name="backup_started">Sync started…</string>
+    <string name="backup_requested">Sync requested</string>
     <string name="cleanup_finished">Local copies removed and space freed.</string>
     <string name="update_check_failed">Could not check for updates</string>
     <string name="update_current">You are on the latest version</string>
@@ -170,7 +170,7 @@
     <string name="backup_queue_active">Uploading or resuming</string>
     <string name="backup_queue_waiting">Queued</string>
     <string name="backup_sync_active">Sync in progress…</string>
-    <string name="backup_sync_waiting">Waiting for the network or a retry</string>
+    <string name="backup_sync_retry_at">Automatic retry from %1$s. You can sync manually now.</string>
     <string name="backup_sync_nothing_new">No new accessible files</string>
     <string name="backup_sync_enabled">Automatic upload is on</string>
     <string name="backup_sync_disabled">Automatic upload is off</string>
@@ -182,7 +182,7 @@
     <string name="backup_sync_stop">Stop</string>
     <string name="cleanup_free_space_limit">Free up space (up to 500 files)</string>
     <string name="backup_sync_queued">Sync queued</string>
-    <string name="backup_sync_wait_reason">Waiting for Wi-Fi, a connection, power, or a retry</string>
+    <string name="backup_sync_wait_reason">Waiting for Android to start the transfer. A suitable network and sufficient battery are required.</string>
     <string name="backup_queue_preparing">Preparing the queue</string>
     <string name="backup_sync_bytes_sent">Transferred: %1$s</string>
     <string name="backup_sync_transfer_rate">%1$s / %2$s · %3$s MiB/s</string>

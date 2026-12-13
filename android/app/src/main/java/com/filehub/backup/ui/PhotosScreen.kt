@@ -1168,14 +1168,14 @@ private fun SyncCard(prefs: Prefs, mediaTotal: Int, backedUpCount: Int, auto: Bo
     val countsReady = mediaTotal >= 0 && backedUpCount >= 0
     val remaining = if (countsReady) (mediaTotal - backedUpCount).coerceAtLeast(0) else -1
     var localStatus by remember { mutableStateOf("") }
-    LaunchedEffect(running, waiting) { if (running || waiting) localStatus = "" }
+    LaunchedEffect(info?.id, info?.state, info?.runAttemptCount) { localStatus = "" }
 
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = Fh.CardShape,
         colors = CardDefaults.cardColors(containerColor = Fh.Bg)) {
         Column(Modifier.padding(16.dp)) {
             val (icon, tint, label) = when {
                 running -> Triple(Icons.Outlined.CloudSync, Fh.Accent, appString(R.string.backup_sync_active))
-                waiting -> Triple(Icons.Outlined.CloudQueue, Fh.Accent, appString(R.string.backup_sync_waiting))
+                waiting -> Triple(Icons.Outlined.CloudQueue, Fh.Accent, appString(R.string.backup_sync_queued))
                 auto && remaining == 0 -> Triple(Icons.Outlined.CloudDone, Fh.GreenDeep, appString(R.string.backup_sync_nothing_new))
                 auto -> Triple(Icons.Outlined.CloudQueue, Fh.Accent, appString(R.string.backup_sync_enabled))
                 else -> Triple(Icons.Outlined.CloudOff, Fh.Muted, appString(R.string.backup_sync_disabled))
@@ -1193,7 +1193,7 @@ private fun SyncCard(prefs: Prefs, mediaTotal: Int, backedUpCount: Int, auto: Bo
                 StatRow(appString(R.string.backup_sync_uploaded), backedUpCount)
                 StatRow(appString(R.string.backup_sync_unverified), remaining)
             } else Text(appString(R.string.backup_sync_counts_unknown), color = Fh.Muted, style = MaterialTheme.typography.bodySmall)
-            val shownStatus = localStatus.ifBlank { prefs.status }
+            val shownStatus = localStatus.ifBlank { if (waiting && info?.runAttemptCount == 0) "" else prefs.status }
             if (!running && shownStatus.isNotBlank()) Text(shownStatus, color = Fh.Text2, fontSize = 12.sp)
             if (info != null) {
                 Spacer(Modifier.height(10.dp))
@@ -1202,8 +1202,8 @@ private fun SyncCard(prefs: Prefs, mediaTotal: Int, backedUpCount: Int, auto: Bo
             Spacer(Modifier.height(10.dp))
             if (running) OutlinedButton(onClick = { Backup.stop(ctx) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Fh.Border)) { Text(appString(R.string.backup_sync_stop), color = Fh.Text2) }
             else Button(onClick = {
-                val started = Backup.runNow(ctx)
-                localStatus = ctx.appResources().getString(if (started) R.string.backup_started else R.string.backup_https_required)
+                val accepted = Backup.runNow(ctx, Backup.Request.Manual)
+                localStatus = ctx.appResources().getString(if (accepted) R.string.backup_requested else R.string.backup_https_required)
             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(vertical = 14.dp)) {
                 Text(appString(R.string.backup_sync_now), fontSize = 15.sp, fontWeight = FontWeight.Bold)

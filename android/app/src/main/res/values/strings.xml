@@ -37,7 +37,7 @@
     <string name="backup_not_started">Синхронизация ещё не запускалась</string>
     <string name="backup_partial_permission">Разрешены только выбранные фото и видео: остальные не попадут в резервную копию</string>
     <string name="backup_permission_needed">Разреши доступ к фото или видео для автозагрузки</string>
-    <string name="backup_started">Синхронизация запущена…</string>
+    <string name="backup_requested">Запрос на синхронизацию принят</string>
     <string name="cleanup_finished">Локальные копии удалены, место освобождено</string>
     <string name="update_check_failed">Не удалось проверить обновление</string>
     <string name="update_current">Установлена последняя версия</string>
@@ -176,7 +176,7 @@
     <string name="backup_queue_active">Загрузка / докачка</string>
     <string name="backup_queue_waiting">В очереди</string>
     <string name="backup_sync_active">Идёт синхронизация…</string>
-    <string name="backup_sync_waiting">Ожидание сети или повторной попытки</string>
+    <string name="backup_sync_retry_at">Автоповтор с %1$s. Можно запустить вручную сейчас.</string>
     <string name="backup_sync_nothing_new">Нет новых доступных файлов</string>
     <string name="backup_sync_enabled">Автозагрузка включена</string>
     <string name="backup_sync_disabled">Автозагрузка выключена</string>
@@ -188,7 +188,7 @@
     <string name="backup_sync_stop">Остановить</string>
     <string name="cleanup_free_space_limit">Освободить место (до 500 файлов)</string>
     <string name="backup_sync_queued">Синхронизация в очереди</string>
-    <string name="backup_sync_wait_reason">Ожидание Wi-Fi/сети, заряда или повторной попытки</string>
+    <string name="backup_sync_wait_reason">Ожидание запуска Android. Нужны доступная сеть и достаточный заряд.</string>
     <string name="backup_queue_preparing">Подготовка очереди</string>
     <string name="backup_sync_bytes_sent">Передано %1$s</string>
     <string name="backup_sync_transfer_rate">%1$s / %2$s · %3$s МиБ/с</string>

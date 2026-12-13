@@ -14,7 +14,7 @@ import android.provider.MediaStore
  *  itself each run. The periodic WorkManager backup remains the fallback. */
 class MediaWatchJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        if (Prefs(this).auto) Backup.runNow(this)
+        if (Prefs(this).auto) Backup.runNow(this, Backup.Request.Media)
         schedule(this) // re-arm (a content job fires once)
         jobFinished(params, false)
         return false

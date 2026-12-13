@@ -214,8 +214,8 @@ fun SettingsScreen(prefs: Prefs, onLogout: () -> Unit, onUpdateAvailable: (Updat
                 if (auto) {
                     Spacer(Modifier.height(18.dp))
                     SettingsPrimaryButton(appString(R.string.backup_sync_now)) {
-                        val started = Backup.runNow(ctx)
-                        localStatus = if (started) R.string.backup_started else R.string.backup_https_required
+                        val accepted = Backup.runNow(ctx, Backup.Request.Manual)
+                        localStatus = if (accepted) R.string.backup_requested else R.string.backup_https_required
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(

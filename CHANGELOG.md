@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.40.31 (Android)
+
+- A new photo or a tap on **Sync now** can start a transfer while an earlier attempt is waiting to retry. Active transfers keep running. Wi-Fi and battery settings still apply.
+- **Sync now** retries pending files from the current account and selected albums. The photo panel shows when the next automatic retry is due and refreshes the counts if a transfer finishes with copy checks still pending.
+
 ## 1.40.30
 
 - See the last sync, pending files and errors for each phone in My devices. Enable reports separately for each Android account. The server's backup job and checks of individual phone files are shown separately.

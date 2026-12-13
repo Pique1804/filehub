@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.sp
 import androidx.work.WorkInfo
 import com.filehub.backup.Backup
 import com.filehub.backup.SyncProgress
+import java.text.DateFormat
+import java.util.Date
 
 // A short periodic trigger is not itself a transfer and must not hide the uploader.
 internal fun activeBackup(infos: List<WorkInfo>): WorkInfo? = infos.firstOrNull {
@@ -34,7 +36,12 @@ internal fun SyncProgressDetails(info: WorkInfo, compact: Boolean = false) {
     val text = LocalAppResources.current
     if (info.state != WorkInfo.State.RUNNING) {
         Text(appString(R.string.backup_sync_queued), fontWeight = FontWeight.SemiBold, color = Fh.Text, fontSize = 13.sp)
-        Text(appString(R.string.backup_sync_wait_reason), color = Fh.Text2, fontSize = 12.sp)
+        val retryAt = info.nextScheduleTimeMillis
+        val detail = if (info.runAttemptCount > 0 && retryAt in (System.currentTimeMillis() + 1) until Long.MAX_VALUE) {
+            val time = DateFormat.getTimeInstance(DateFormat.SHORT, text.configuration.locales[0]).format(Date(retryAt))
+            appString(R.string.backup_sync_retry_at, time)
+        } else appString(R.string.backup_sync_wait_reason)
+        Text(detail, color = Fh.Text2, fontSize = 12.sp)
         return
     }
     val progress = SyncProgress.from(info.progress)

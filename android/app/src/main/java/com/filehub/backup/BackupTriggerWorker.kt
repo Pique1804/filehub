@@ -7,8 +7,10 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.await
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 
 /** Periodic scheduling feeds the same persistent queue as new-media events. */
 class BackupTriggerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,params) {
@@ -18,18 +20,34 @@ class BackupTriggerWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
     }
 }
 
-/** Closes the request/worker-completion race without creating transfer chains. */
+/** Only retire a delayed retry by its exact id. A second request can never replace a new transfer. */
+internal suspend fun wakeBackup(
+    ctx: Context, jobs: List<WorkInfo>, now: Long,
+    cancel: suspend (UUID) -> Unit, enqueue: suspend () -> Unit,
+) {
+    if (!Backup.hasPending(ctx)) return
+    val active = jobs.filterNot { it.state.isFinished }
+    if (active.isNotEmpty()) {
+        val job = active.singleOrNull() ?: return
+        if (job.state != WorkInfo.State.ENQUEUED || Backup.WORK_TAG !in job.tags || job.runAttemptCount == 0 ||
+            job.nextScheduleTimeMillis !in (now + 1_000) until Long.MAX_VALUE || !Backup.needsImmediateAttempt(ctx)) return
+        cancel(job.id)
+    }
+    if (Backup.hasPending(ctx)) enqueue()
+}
+
 class BackupWakeWorker(ctx: Context,params: WorkerParameters): CoroutineWorker(ctx,params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         if (!Backup.hasPending(ctx)) return Result.success()
-        // A queued job will read the latest generation when it starts. Wait
-        // briefly only for a running job that might already be finishing.
+        val wm = WorkManager.getInstance(ctx)
         val ready = withTimeoutOrNull(10_000) {
-            WorkManager.getInstance(ctx).getWorkInfosForUniqueWorkFlow(Backup.ONESHOT)
+            wm.getWorkInfosForUniqueWorkFlow(Backup.ONESHOT)
                 .first { jobs -> jobs.none { it.state == WorkInfo.State.RUNNING } }
-        }
-        if (ready != null && ready.all { it.state.isFinished } && Backup.hasPending(ctx)) Backup.ensureScheduled(ctx)
+        } ?: return if (Backup.needsImmediateAttempt(ctx)) Result.retry() else Result.success()
+        wakeBackup(ctx, ready, System.currentTimeMillis(),
+            cancel = { wm.cancelWorkById(it).await() },
+            enqueue = { Backup.ensureScheduled(ctx)?.await() })
         return Result.success()
     }
 }
@@ -39,6 +57,13 @@ class BackupRetryWorker(ctx: Context,params: WorkerParameters): CoroutineWorker(
 
 class BackupBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED && Prefs(context).auto) Backup.setAuto(context, true)
+        if (!Prefs(context).auto) return
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED -> Backup.setAuto(context, true)
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                Backup.setAuto(context, true)
+                if (Backup.hasPending(context)) Backup.runNow(context, Backup.Request.Media)
+            }
+        }
     }
 }

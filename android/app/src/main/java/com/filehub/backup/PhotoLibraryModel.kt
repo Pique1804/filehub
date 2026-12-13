@@ -70,7 +70,10 @@ class PhotoLibraryModel(app:Application):AndroidViewModel(app) {
     }
     fun backupChanged(infos:List<androidx.work.WorkInfo>):Boolean {
         if(infos.isEmpty())return false
-        val version=infos.filter {it.state.isFinished}.map {"${it.id}:${it.state}"}.sorted().joinToString()
+        // A scan can save photos and still retry the remaining receipt checks.
+        val version=infos.filter { Backup.WORK_TAG in it.tags && (it.state.isFinished ||
+            (it.state == androidx.work.WorkInfo.State.ENQUEUED && it.runAttemptCount > 0))
+        }.map {"${it.id}:${it.state}:${it.runAttemptCount}"}.sorted().joinToString()
         val previous=backupVersion;backupVersion=version
         if(previous==null || previous==version)return false
         refresh();return true

@@ -32,7 +32,10 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         backupMutex.withLock {
-            try { runBackup() }
+            try {
+                Backup.beginAttempt(applicationContext)
+                runBackup()
+            }
             catch(e: CancellationException) {
                 Prefs(applicationContext).apply {
                     syncRunning=false
@@ -165,12 +168,12 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
         try {
             coroutineScope {
                 val ticker=launch { while(isActive) { publish(); delay(1000) } }
-                suspend fun transferPending(items: List<MediaScanner.Item>, records: Map<String, BackupLedger.Receipt>) {
+                suspend fun transferPending(items: List<MediaScanner.Item>, records: Map<String, BackupLedger.Receipt>, manual: Boolean = false) {
                     val dueItems = items.filter { item ->
                         !BackupLedger.matches(records[item.backupKey], item) && progressKey(item) !in processed
                     }.filter { item ->
                         ledger.enqueue(scope, item)
-                        ledger.due(scope, item)
+                        manual || ledger.due(scope, item)
                     }
                     for(item in dueItems) {
                         synchronized(monitor) {
@@ -227,7 +230,7 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
                         scannedAlbums = p.selectedAlbums
                         val items = MediaScanner.scan(ctx, scannedAlbums)
                         scanned = items
-                        transferPending(items, ledger.all(scope))
+                        transferPending(items, ledger.all(scope), Backup.takeManualRetry(ctx, scope, generation))
                         if (!networkLost.get()) {
                             val cutoff = System.currentTimeMillis() - ReceiptVerification.MAX_AGE_MS
                             val stale = ledger.all(scope).values.filter { it.verifiedAt < cutoff }.sortedBy { it.verifiedAt }
