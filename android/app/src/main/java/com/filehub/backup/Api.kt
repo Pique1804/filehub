@@ -54,6 +54,12 @@ object Api {
         } catch (_: IllegalArgumentException) {
             result.resume(null)
             return@suspendCancellableCoroutine
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IllegalStateException) {
+            // A status refresh can race sign-out before the search UI leaves composition.
+            result.resume(null)
+            return@suspendCancellableCoroutine
         }
         result.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -440,8 +446,18 @@ object Api {
             o.optLong("modTime"), o.optLong("size"), owner = o.optString("owner"))
     }?.distinctBy { it.source to it.path }
 
+    // A server can apply a mutation even when its reply is lost. For example, an
+    // immediate retry of "empty" could include files added after confirmation.
+    // Let refresh reconcile the list. Only a new user action may send another POST.
+    private class TrashRequest : RequestBody() {
+        override fun contentType() = null
+        override fun contentLength() = 0L
+        override fun isOneShot() = true
+        override fun writeTo(sink: BufferedSink) = Unit
+    }
+
     private fun trashAction(path: String): Boolean {
-        val reply = postStr(path) ?: return false
+        val reply = postStr(path, TrashRequest()) ?: return false
         return runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
     }
 

@@ -57,6 +57,15 @@ class LibraryResponsesTest {
         assertTrue(Api.trashEmpty("disk A"))
     }
 
+    @Test fun oneConfirmationMustNeverIssueTwoTrashRequests() {
+        server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+        ok("""{"ok":true}""")
+        val requests = server.requestCount
+        assertFalse(Api.trashEmpty("disk"))
+        assertEquals(requests + 1, server.requestCount)
+        assertEquals("/api/trash/empty", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
     @Test fun failedRecentAndMemoryLoadsStayDistinctFromEmptyResponses() {
         unavailable()
         assertNull(Api.recents())
@@ -68,6 +77,18 @@ class LibraryResponsesTest {
         assertTrue(Api.onThisDay()!!.isEmpty())
         ok("""{"photos":[$row,$row]}""")
         assertEquals(1, Api.onThisDay()!!.size)
+    }
+
+    @Test fun closingAnAccountDuringSearchLeavesNoFalseMatchesOrUncaughtErrors() = runBlocking {
+        val session = Net.captureSession()!!
+        val requests = server.requestCount
+        Net.clear()
+        assertNull(Api.visualPhotoSearchStatus())
+        assertEquals(Api.FileSearchProblem.UNAVAILABLE, Api.searchFiles("sun", false).problem)
+        kotlinx.coroutines.withContext(session) {
+            assertEquals(Api.PhotoSearchProblem.UNAVAILABLE, Api.searchPhotos("sun", visual).problem)
+        }
+        assertEquals(requests, server.requestCount)
     }
 
     @Test fun eitherFileIndexCanFailIndependently() = runBlocking {
