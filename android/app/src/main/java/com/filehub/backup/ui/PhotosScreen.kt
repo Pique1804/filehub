@@ -138,6 +138,13 @@ import kotlin.math.roundToInt
 // the server's gridThumbW. 192px is ~3× DPI at ~160px cells — visually identical in a
 // grid but 4× cheaper to generate/transfer/decode than 320.
 private const val GRID_THUMB = 192
+
+@StringRes
+private fun photoSearchMessage(problem: Api.PhotoSearchProblem) = when (problem) {
+    Api.PhotoSearchProblem.UNAVAILABLE -> R.string.file_ui_retry_help
+    Api.PhotoSearchProblem.TEXT -> R.string.photo_text_failed
+    Api.PhotoSearchProblem.SCENE -> R.string.photo_scene_failed
+}
 private fun thumbWidthFor(@Suppress("UNUSED_PARAMETER") cols: Int) = GRID_THUMB
 private fun pid(p: Photo) = p.source + "|" + p.path
 
@@ -201,6 +208,8 @@ internal fun PhotosScreen(downloads: SaveQueue) {
     val libImages=libTotal-libVideos
     val favSet by model.favorites.collectAsStateWithLifecycle()
     val memories by model.memories.collectAsStateWithLifecycle()
+    val memoriesStale by model.memoriesStale.collectAsStateWithLifecycle()
+    val libraryStale by model.offline.collectAsStateWithLifecycle()
     val mediaCounts by local.counts.collectAsStateWithLifecycle()
     val mediaTotal=mediaCounts.first
     val backedUpCount=mediaCounts.second
@@ -214,8 +223,8 @@ internal fun PhotosScreen(downloads: SaveQueue) {
     var searchPageJob by remember { mutableStateOf<Job?>(null) }
     var searchPageError by remember { mutableStateOf(false) }
     var searchBusy by remember { mutableStateOf(false) }
-    var textSearchUnavailable by remember { mutableStateOf(false) }
-    var sceneSearchUnavailable by remember { mutableStateOf(false) }
+    var searchProblem by remember { mutableStateOf<Api.PhotoSearchProblem?>(null) }
+    var searchAttempt by remember { mutableIntStateOf(0) }
     var visualSearch by remember { mutableStateOf<Api.VisualPhotoSearch?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var viewerIndex by remember { mutableStateOf(-1) }
@@ -290,42 +299,40 @@ internal fun PhotosScreen(downloads: SaveQueue) {
             } else android.widget.Toast.makeText(ctx, resources.getString(R.string.photo_ui_rotate_failed), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    LaunchedEffect(query, visualSearch) {
+    LaunchedEffect(query, visualSearch, searchAttempt) {
         searchPageJob?.cancel()
         searchPageJob = null
         searchPageError = false
         searchIntent = null
         searchCursor = ""
         searchTotal = 0
+        searchProblem = null
         if (query.isBlank()) {
             searchResults = null; searchBusy = false
             ocrHitCount = 0
-            textSearchUnavailable = false; sceneSearchUnavailable = false
             return@LaunchedEffect
         }
         searchResults = emptyList(); searchBusy = true
         ocrHitCount = 0
-        textSearchUnavailable = false; sceneSearchUnavailable = false
         // Keep OCR hits first and semantic hits in server relevance order. Search
         // uses its own ungrouped grid; the timeline's date grouping needs sorting.
         delay(300)
         val requested = query
-        val textResult = withContext(Dispatchers.IO) { Api.searchPhotosText(requested) }
-        searchResults = textResult.photos.distinctBy(::pid)
-        textSearchUnavailable = !textResult.available
+        val recipient = Net.captureSession()
+        if (recipient == null) {
+            searchProblem = Api.PhotoSearchProblem.UNAVAILABLE
+            searchBusy = false
+            return@LaunchedEffect
+        }
+        val found = withContext(Dispatchers.IO + recipient) { Api.searchPhotos(requested, visualSearch) }
+        val textResult = found.text
+        val textHits = textResult.photos.distinctBy(::pid)
+        searchResults = (textHits + found.scene?.photos.orEmpty()).distinctBy(::pid)
+        searchProblem = found.problem
+        ocrHitCount = if (textResult.intent == null) textHits.size else 0
         searchIntent = textResult.intent
         searchCursor = textResult.nextCursor
         searchTotal = textResult.total
-        if (textResult.intent == null && textResult.available) {
-            ocrHitCount = searchResults.orEmpty().size
-            if (visualSearch == null || visualSearch?.available == true) {
-                val sceneResult = withContext(Dispatchers.IO) { Api.searchSemantic(requested) }
-                searchResults = (textResult.photos + sceneResult.photos).distinctBy(::pid)
-                sceneSearchUnavailable = !sceneResult.available
-            } else {
-                sceneSearchUnavailable = visualSearch?.enabled == true
-            }
-        }
         searchBusy = false
     }
     fun loadMoreSearchResults() {
@@ -516,19 +523,15 @@ internal fun PhotosScreen(downloads: SaveQueue) {
                             )
                             Text(filters.joinToString(" · "), Modifier.padding(top = 6.dp), fontSize = 12.sp, color = Fh.Muted)
                         }
-                        if (query.isNotBlank() && searchIntent == null && visualSearch?.available == true && !sceneSearchUnavailable) {
+                        if (!searchBusy && query.isNotBlank() && searchIntent == null &&
+                            visualSearch?.available == true && searchProblem == null) {
                             Text(appString(R.string.photo_ui_scene_search_ready), Modifier.padding(top = 6.dp),
                                 fontSize = 12.sp, color = Fh.Muted)
                         }
-                        if (query.isNotBlank() && (sceneSearchUnavailable || textSearchUnavailable)) {
-                            Text(
-                                when {
-                                    sceneSearchUnavailable && textSearchUnavailable -> appString(R.string.photo_ui_search_unavailable)
-                                    sceneSearchUnavailable -> appString(R.string.photo_ui_scene_search_unavailable)
-                                    else -> appString(R.string.photo_ui_text_search_unavailable)
-                                },
-                                Modifier.padding(top = 6.dp), fontSize = 12.sp, color = Fh.Muted
-                            )
+                        if (photos.isNotEmpty()) searchProblem?.let { problem ->
+                            RetryNotice(appString(photoSearchMessage(problem)), Modifier.padding(top = 6.dp)) {
+                                searchAttempt++
+                            }
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -550,22 +553,45 @@ internal fun PhotosScreen(downloads: SaveQueue) {
             if(paged.loadState.refresh is androidx.paging.LoadState.Error && searchResults==null) {
                 TextButton(onClick={paged.retry()}){Text(appString(R.string.photo_ui_cache_failed_retry))}
             }
-            if ((loading || searchBusy) && visibleCount==0) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (!loading && searchResults == null && visibleCount > 0) {
+                val warning = when {
+                    libraryStale -> R.string.photo_library_stale
+                    memoriesStale && !favFilter -> R.string.memories_stale
+                    else -> null
+                }
+                warning?.let {
+                    RetryNotice(appString(it), Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) { reload() }
+                }
+            }
 
-            if (!loading && visibleCount==0) {
+            val inSearch = query.isNotBlank()
+            val busy = if (inSearch) searchBusy || searchResults == null else loading
+            val problem = if (inSearch) searchProblem else null
+            val disconnected = !inSearch && (!online || libraryStale)
+            if (busy && visibleCount == 0) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (visibleCount == 0) {
                 FhEmptyState(Icons.Outlined.PhotoAlbum,
-                    title = when { !online -> appString(R.string.photo_ui_server_unreachable); query.isNotBlank() -> appString(R.string.photo_ui_no_result); else -> appString(R.string.photo_ui_empty_library) },
+                    title = when {
+                        problem == Api.PhotoSearchProblem.UNAVAILABLE -> appString(R.string.search_failed)
+                        problem != null -> appString(R.string.search_partial)
+                        inSearch -> appString(R.string.photo_ui_no_result)
+                        disconnected -> appString(R.string.photo_ui_server_unreachable)
+                        else -> appString(R.string.photo_ui_empty_library)
+                    },
                     description = when {
-                        !online -> appString(R.string.photo_ui_connect_or_offline)
-                        searchBusy -> appString(R.string.photo_ui_searching)
+                        problem != null -> appString(photoSearchMessage(problem))
+                        disconnected -> appString(R.string.photo_ui_connect_or_offline)
                         searchIntent != null -> appString(R.string.photo_ui_filters_empty)
-                        query.isNotBlank() && sceneSearchUnavailable -> appString(R.string.photo_ui_no_text_result)
-                        query.isNotBlank() -> appString(R.string.photo_ui_search_hint)
+                        inSearch -> appString(R.string.photo_ui_search_hint)
                         else -> appString(R.string.photo_ui_empty_library_hint)
                     }, modifier = Modifier.fillMaxSize(),
-                    actionLabel = if (!online) appString(R.string.photo_ui_retry) else null,
-                    onAction = if (!online) ({ reload() }) else null)
-
+                    actionLabel = if (problem != null || disconnected) appString(R.string.photo_ui_retry) else null,
+                    onAction = when {
+                        problem != null -> ({ searchAttempt++ })
+                        disconnected -> ({ reload() })
+                        else -> null
+                    })
             } else {
                 val effectiveCols = cols.intValue * maxOf(1, LocalConfiguration.current.screenWidthDp / 600)
                 val groupedState=rememberUpdatedState(grouped)

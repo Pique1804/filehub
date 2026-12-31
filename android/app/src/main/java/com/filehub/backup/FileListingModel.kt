@@ -12,7 +12,14 @@ class FileListingModel:ViewModel() {
     val loading=mutableStateOf(false)
     val failed=mutableStateOf(false)
     val online=mutableStateOf(true)
-    private data class Listing(val sources:List<Source>,val entries:List<Entry>,val time:Long)
+    val lastUpdated = mutableStateOf<Long?>(null)
+    private data class Listing(
+        val sources: List<Source>,
+        val entries: List<Entry>,
+        val time: Long,
+        val received: Long = System.currentTimeMillis(),
+        val stale: Boolean = false,
+    )
     private val cache=LinkedHashMap<Pair<String?,String>,Listing>(16,0.75f,true)
     private var displayed: Pair<String?, String>? = null
     internal fun displays(source: String, path: String) = displayed == (source to path)
@@ -23,8 +30,14 @@ class FileListingModel:ViewModel() {
         val key=source to path
         displayed=key
         val saved=cache[key]
-        sources.value=saved?.sources.orEmpty();entries.value=saved?.entries.orEmpty();failed.value=false
-        if(!force && saved!=null && android.os.SystemClock.elapsedRealtime()-saved.time<60_000){loading.value=false;return}
+        sources.value=saved?.sources.orEmpty();entries.value=saved?.entries.orEmpty()
+        lastUpdated.value = saved?.received
+        failed.value = saved?.stale == true
+        if(!force && saved!=null && !saved.stale && android.os.SystemClock.elapsedRealtime()-saved.time<60_000){
+            loading.value=false
+            online.value=true
+            return
+        }
         val recipient=Net.server to Net.user
         val client=Net.client;val base=Net.base()
         request=viewModelScope.launch {
@@ -46,7 +59,9 @@ class FileListingModel:ViewModel() {
                 cache[key]=listing
                 while(cache.size>12 || cache.size>1 && cache.values.sumOf {it.entries.size}>20_000)cache.remove(cache.keys.first())
                 sources.value=listing.sources;entries.value=listing.entries
+                lastUpdated.value = listing.received
             }
+            if (result.isFailure && saved != null && cache[key] === saved) cache[key] = saved.copy(stale = true)
             failed.value=result.isFailure;online.value=result.isSuccess
             loading.value=false
         }

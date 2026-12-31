@@ -56,6 +56,7 @@ class PhotoLibraryModel(app:Application):AndroidViewModel(app) {
     val counts=MutableStateFlow(0 to 0)
     val favorites=MutableStateFlow<Set<String>>(emptySet())
     val memories=MutableStateFlow<List<Photo>>(emptyList())
+    val memoriesStale=MutableStateFlow(false)
     val offline=MutableStateFlow(false)
     private fun current()=Prefs(getApplication()).accountScope()==account && Net.server.isNotEmpty()
     fun start() {
@@ -112,7 +113,10 @@ class PhotoLibraryModel(app:Application):AndroidViewModel(app) {
             if(current())saved.onSuccess {ids->if(ids!=favorites.value){favorites.value=ids;withContext(Dispatchers.IO){cache.saveFavorites(account,ids)};if(favoritesOnly)rebuild()}}
             }
             val days=withContext(Dispatchers.IO){Api.onThisDay()}
-            if(current())memories.value=days
+            if (current()) {
+                if (days != null) memories.value = days
+                memoriesStale.value = days == null
+            }
         }catch(e:CancellationException){throw e}catch(_:Exception){offline.value=true}
         finally{loading.value=false;refreshing.unlock()}
     }}

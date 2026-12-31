@@ -24,7 +24,12 @@ import kotlin.coroutines.resume
 object Api {
     data class UploadReceipt(val path: String, val size: Long, val sha256: String = "")
     data class FileSearchIntent(val type: String, val year: Int, val withoutType: String, val withoutYear: String)
-    data class FileSearchResult(val files: List<FileHit>, val intent: FileSearchIntent? = null)
+    enum class FileSearchProblem { NAMES, CONTENT, UNAVAILABLE }
+    data class FileSearchResult(
+        val files: List<FileHit>,
+        val intent: FileSearchIntent? = null,
+        val problem: FileSearchProblem? = null,
+    )
 
     private fun readSearchIntent(data: JSONObject) = data.optJSONObject("intent")?.let {
         FileSearchIntent(it.optString("type"), it.optInt("year"), it.optString("withoutType"), it.optString("withoutYear"))
@@ -41,7 +46,15 @@ object Api {
     } catch (e: Exception) { null }
 
     private suspend fun getSearchJson(path: String): JSONObject? = suspendCancellableCoroutine { result ->
-        val call = Net.client.newCall(Request.Builder().url(Net.url(path)).build())
+        val call = try {
+            Net.client.newCall(Request.Builder().url(Net.url(path)).build())
+        } catch (_: IOException) {
+            result.resume(null)
+            return@suspendCancellableCoroutine
+        } catch (_: IllegalArgumentException) {
+            result.resume(null)
+            return@suspendCancellableCoroutine
+        }
         result.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = result.resume(null)
@@ -159,44 +172,75 @@ object Api {
         catch (e: Exception) { PhotoSearchResult(emptyList(), false) }
     }
 
-    // text/OCR content search: matches inside documents and recognized text on images.
-    fun searchContent(q: String): List<ContentHit> {
-        return try {
-            val arr = JSONObject(getStr("/api/search/content?q=${enc(q)}") ?: return emptyList()).optJSONArray("results") ?: return emptyList()
-            (0 until arr.length()).map {
-                val o = arr.getJSONObject(it)
-                ContentHit(o.optString("source"), o.optString("path"), o.optString("name"), o.optLong("modTime"), o.optString("excerpt"), owner = o.optString("owner"))
-            }
-        } catch (e: Exception) { emptyList() }
+    // If the server cannot parse an inferred filter, never mix in unfiltered matches.
+    private val photoWords = setOf("фото", "фотографии", "картинки", "photo", "photos", "images", "видео", "ролики", "video", "videos")
+    private val fileWords = photoWords + setOf("документы", "документ", "document", "documents", "архивы", "архив", "archive",
+        "archives", "аудио", "музыка", "audio", "music", "папки", "папка", "folder", "folders", "files", "файлы")
+
+    private fun mightHaveFilters(q: String, words: Set<String>): Boolean {
+        val raw = q.trim()
+        if (raw.startsWith('"') && raw.endsWith('"')) return false
+        val tokens = raw.lowercase().split(Regex("\\s+"))
+        return tokens.any { it in words } || tokens.count { it.length == 4 && (it.toIntOrNull() ?: 0) in 1000..9998 } == 1
     }
 
-    // Files search: filename matches (with folders) merged with text/OCR content
-    // matches; an entry that matched by content carries an excerpt to display.
-    fun searchFiles(q: String, literal: Boolean): FileSearchResult {
-        return try {
-            val mode = if (literal) "literal" else "auto"
-            val zone = enc(ZoneId.systemDefault().id)
-            val data = JSONObject(getStr("/api/search?q=${enc(q)}&mode=$mode&zone=$zone") ?: "{}")
-            val intent = readSearchIntent(data)
-            val byKey = LinkedHashMap<String, FileHit>()
-            data.optJSONArray("results")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    val src = o.optString("source"); val path = o.optString("path")
-                    byKey["$src|$path"] = FileHit(o.optString("name"), path, src, o.optBoolean("isDir"), o.optLong("size"), o.optLong("modTime"), owner = o.optString("owner"))
-                }
-            }
-            // Content hits use a different index. An inferred filter must also
-            // constrain every result, so only merge content hits in plain search.
-            if (intent != null || literal) return FileSearchResult(byKey.values.toList(), intent)
-            for (h in searchContent(q.removeSurrounding("\""))) {
-                val k = "${h.source}|${h.path}"
-                val prev = byKey[k]
-                byKey[k] = if (prev != null) prev.copy(excerpt = h.excerpt)
-                           else FileHit(h.name, h.path, h.source, false, 0, h.modTime, h.excerpt, owner = h.owner)
-            }
-            FileSearchResult(byKey.values.toList())
-        } catch (e: Exception) { FileSearchResult(emptyList()) }
+    enum class PhotoSearchProblem { TEXT, SCENE, UNAVAILABLE }
+    data class PhotoMatches(
+        val text: PhotoSearchResult,
+        val scene: PhotoSearchResult?,
+        val problem: PhotoSearchProblem?,
+    )
+
+    suspend fun searchPhotos(q: String, visual: VisualPhotoSearch?): PhotoMatches {
+        val text = searchPhotosText(q)
+        val filtered = text.intent != null || (!text.available && mightHaveFilters(q, photoWords))
+        val enabled = !filtered && visual?.enabled != false
+        val scene = if (enabled && visual?.available != false) searchSemantic(q) else null
+        val problem = when {
+            !text.available && scene?.available != true -> PhotoSearchProblem.UNAVAILABLE
+            !text.available -> PhotoSearchProblem.TEXT
+            enabled && scene?.available != true -> PhotoSearchProblem.SCENE
+            else -> null
+        }
+        return PhotoMatches(text, scene, problem)
+    }
+
+    private fun <T> JSONObject?.searchHits(parse: (JSONObject) -> T): List<T>? {
+        val array = this?.optJSONArray("results") ?: return null
+        return runCatching { List(array.length()) { parse(array.getJSONObject(it)) } }.getOrNull()
+    }
+
+    // Only merge the independent content index into plain searches. A failed
+    // request leaves the other source usable, including for a repeated query.
+    suspend fun searchFiles(q: String, literal: Boolean): FileSearchResult {
+        val mode = if (literal) "literal" else "auto"
+        val zone = enc(ZoneId.systemDefault().id)
+        val data = getSearchJson("/api/search?q=${enc(q)}&mode=$mode&zone=$zone")
+        val intent = data?.let(::readSearchIntent)
+        val names = data.searchHits { o ->
+            FileHit(o.getString("name"), o.getString("path"), o.getString("source"), o.optBoolean("isDir"),
+                o.optLong("size"), o.optLong("modTime"), owner = o.optString("owner"))
+        }
+        val byKey = names.orEmpty().associateByTo(linkedMapOf()) { it.source to it.path }
+        if (intent != null || literal || (names == null && mightHaveFilters(q, fileWords))) {
+            return FileSearchResult(byKey.values.toList(), intent, if (names == null) FileSearchProblem.UNAVAILABLE else null)
+        }
+        val term = enc(q.removeSurrounding("\""))
+        val content = getSearchJson("/api/search/content?q=$term").searchHits { o ->
+            FileHit(o.getString("name"), o.getString("path"), o.getString("source"), false,
+                0, o.optLong("modTime"), o.optString("excerpt"), owner = o.optString("owner"))
+        }
+        for (hit in content.orEmpty()) {
+            val key = hit.source to hit.path
+            byKey[key] = byKey[key]?.copy(excerpt = hit.excerpt) ?: hit
+        }
+        val problem = when {
+            names == null && content == null -> FileSearchProblem.UNAVAILABLE
+            names == null -> FileSearchProblem.NAMES
+            content == null -> FileSearchProblem.CONTENT
+            else -> null
+        }
+        return FileSearchResult(byKey.values.toList(), problem = problem)
     }
 
     fun mkdir(source: String, path: String, name: String) = post("/api/mkdir?source=${enc(source)}&path=${enc(path)}&name=${enc(name)}")
@@ -243,23 +287,22 @@ object Api {
     fun info(source: String, path: String): JSONObject? =
         try { getStr("/api/info?source=${enc(source)}&path=${enc(path)}")?.let { JSONObject(it) } } catch (e: Exception) { null }
 
-    fun trashList(source: String): List<TrashItem> {
-        return try {
-            val arr = JSONObject(getStr("/api/trash/list?source=${enc(source)}") ?: return emptyList()).optJSONArray("items") ?: return emptyList()
-            (0 until arr.length()).map {
-                val o = arr.getJSONObject(it)
-                TrashItem(o.optString("id"), o.optString("name"), o.optString("origPath"), o.optLong("deletedAt"), o.optBoolean("isDir"), o.optLong("size"))
-            }
-        } catch (e: Exception) { emptyList() }
-    }
-    fun onThisDay(): List<Photo> {
-        return try {
-            val arr = JSONObject(getStr("/api/photos/onthisday") ?: return emptyList()).optJSONArray("photos") ?: return emptyList()
-            (0 until arr.length()).map {
-                val o = arr.getJSONObject(it); Photo(o.optString("name"), o.optString("path"), o.optString("source"), o.optLong("modTime"), o.optBoolean("isVideo"),o.optString("revision"),o.optLong("size"))
-            }.distinctBy { it.source + "|" + it.path }
-        } catch (e: Exception) { emptyList() }
-    }
+    // A missing response is different from a successfully loaded empty collection.
+    private fun <T> readList(path: String, key: String, parse: (JSONObject) -> T): List<T>? = try {
+        val items = jsonGet(path).getJSONArray(key)
+        List(items.length()) { parse(items.getJSONObject(it)) }
+    } catch (e: CancellationException) { throw e }
+    catch (_: Exception) { null }
+
+    fun trashList(source: String): List<TrashItem>? =
+        readList("/api/trash/list?source=${enc(source)}", "items") { o ->
+            val id = o.getString("id").also { require(it.isNotBlank()) }
+            TrashItem(id, o.getString("name"), o.optString("origPath"), o.optLong("deletedAt"), o.optBoolean("isDir"), o.optLong("size"))
+        }?.distinctBy { it.id }
+    fun onThisDay(): List<Photo>? = readList("/api/photos/onthisday", "photos") { o ->
+        Photo(o.getString("name"), o.getString("path"), o.getString("source"), o.optLong("modTime"),
+            o.optBoolean("isVideo"), o.optString("revision"), o.optLong("size"))
+    }?.distinctBy { it.source to it.path }
     fun favList(): Set<String> {
         return try {
             val arr = JSONObject(getStr("/api/fav/list") ?: return emptySet()).optJSONArray("items") ?: return emptySet()
@@ -392,18 +435,19 @@ object Api {
     fun hlsVideoUrl(source: String, path: String) =
         Net.url("/api/video/hls/index.m3u8?source=${enc(source)}&path=${enc(path)}")
 
-    fun recents(): List<RecentFile> {
-        return try {
-            val arr = JSONObject(getStr("/api/recents") ?: return emptyList()).optJSONArray("items") ?: return emptyList()
-            (0 until arr.length()).map {
-                val o = arr.getJSONObject(it); RecentFile(o.optString("name"), o.optString("path"), o.optString("source"), o.optLong("modTime"), o.optLong("size"), owner = o.optString("owner"))
-            }
-        } catch (e: Exception) { emptyList() }
+    fun recents(): List<RecentFile>? = readList("/api/recents", "items") { o ->
+        RecentFile(o.getString("name"), o.getString("path"), o.getString("source"),
+            o.optLong("modTime"), o.optLong("size"), owner = o.optString("owner"))
+    }?.distinctBy { it.source to it.path }
+
+    private fun trashAction(path: String): Boolean {
+        val reply = postStr(path) ?: return false
+        return runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
     }
 
-    fun trashRestore(source: String, id: String) = post("/api/trash/restore?source=${enc(source)}&id=${enc(id)}")
-    fun trashDelete(source: String, id: String) = post("/api/trash/delete?source=${enc(source)}&id=${enc(id)}")
-    fun trashEmpty(source: String) = post("/api/trash/empty?source=${enc(source)}")
+    fun trashRestore(source: String, id: String) = trashAction("/api/trash/restore?source=${enc(source)}&id=${enc(id)}")
+    fun trashDelete(source: String, id: String) = trashAction("/api/trash/delete?source=${enc(source)}&id=${enc(id)}")
+    fun trashEmpty(source: String) = trashAction("/api/trash/empty?source=${enc(source)}")
 
     fun uploadReceipt(source: String, path: String, filename: String, resolver: ContentResolver, uri: Uri, isVideo: Boolean): UploadReceipt? {
         val mt = (if (isVideo) "video/*" else "image/*").toMediaTypeOrNull()

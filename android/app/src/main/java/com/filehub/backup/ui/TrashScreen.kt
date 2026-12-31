@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.filehub.backup.Api
+import com.filehub.backup.Net
 import com.filehub.backup.TrashItem
 import com.filehub.backup.R
 import kotlinx.coroutines.Dispatchers
@@ -65,17 +66,51 @@ private fun TrashBadge(name: String, isDir: Boolean) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private sealed interface TrashConfirmation {
+    data class Delete(val item: TrashItem) : TrashConfirmation
+    data object Empty : TrashConfirmation
+}
+
 @Composable
 fun TrashScreen(source: String, onClose: () -> Unit, onChanged: () -> Unit) {
+    key(source) { TrashContents(source, onClose, onChanged) }
+}
+
+@Composable
+private fun TrashContents(source: String, onClose: () -> Unit, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val session = remember { Net.captureSession() }
     var items by remember { mutableStateOf<List<TrashItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var confirmEmpty by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<TrashConfirmation?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var stale by remember { mutableStateOf(false) }
+    var actionError by remember { mutableIntStateOf(0) }
+    val enabled = !loading && !busy && !stale
 
-    fun reload() { scope.launch { loading = true; items = withContext(Dispatchers.IO) { Api.trashList(source) }; loading = false } }
-    LaunchedEffect(source) { reload() }
+    suspend fun refresh() {
+        loading = true
+        val result = session?.let { withContext(Dispatchers.IO + it) { Api.trashList(source) } }
+        stale = result == null
+        if (result != null) items = result
+        loading = false
+    }
+
+    fun perform(error: Int, restore: Boolean = false, action: () -> Boolean) {
+        if (busy || loading || stale) return
+        busy = true
+        actionError = 0
+        scope.launch {
+            try {
+                val success = session != null && withContext(Dispatchers.IO + session) { action() }
+                if (!success) actionError = error
+                if (success && restore) onChanged()
+                // A failed response can follow a committed mutation. Re-read, never auto-retry a POST.
+                refresh()
+            } finally { busy = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Fh.Bg) {
@@ -91,7 +126,7 @@ fun TrashScreen(source: String, onClose: () -> Unit, onChanged: () -> Unit) {
                         Text(source, fontFamily = Golos, fontSize = 12.5.sp, color = Fh.Muted)
                     }
                     if (items.isNotEmpty()) Surface(
-                        onClick = { confirmEmpty = true },
+                        enabled = enabled, onClick = { pending = TrashConfirmation.Empty },
                         shape = RoundedCornerShape(12.dp), color = Fh.AccentSoft,
                     ) {
                         Text(appString(R.string.file_ui_trash_empty_action), Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -99,11 +134,21 @@ fun TrashScreen(source: String, onClose: () -> Unit, onChanged: () -> Unit) {
                     }
                 }
                 if (loading || busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Fh.Accent, trackColor = Fh.AccentSoft)
-                if (!loading && items.isEmpty()) {
+                if (actionError != 0 || stale) {
+                    val message = listOfNotNull(
+                        if (actionError != 0) appString(actionError) else null,
+                        if (stale) appString(R.string.trash_refresh_failed) else null,
+                    ).joinToString(" ")
+                    if (!loading && !busy) RetryNotice(message, Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                        label = appString(R.string.refresh_list)) {
+                        if (!busy && !loading) scope.launch { actionError = 0; refresh() }
+                    }
+                }
+                if (!loading && !stale && items.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(appString(R.string.file_ui_trash_empty), fontFamily = Golos, fontSize = 13.5.sp, color = Fh.Muted)
                     }
-                } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
+                } else if (items.isNotEmpty()) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
                     item {
                         FhSectionLabel(appString(R.string.file_ui_trash_retention),
                             Modifier.padding(start = 4.dp, bottom = 10.dp))
@@ -130,13 +175,11 @@ fun TrashScreen(source: String, onClose: () -> Unit, onChanged: () -> Unit) {
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         fontFamily = Golos, fontSize = 12.sp, color = Fh.Muted)
                                 }
-                                IconButton(onClick = {
-                                    busy = true
-                                    scope.launch { withContext(Dispatchers.IO) { Api.trashRestore(source, t.id) }; busy = false; reload(); onChanged() }
+                                IconButton(enabled = enabled, onClick = {
+                                    perform(R.string.trash_restore_failed, restore = true) { Api.trashRestore(source, t.id) }
                                 }) { Icon(Icons.Outlined.Restore, appString(R.string.file_ui_trash_restore), Modifier.size(21.dp), tint = Fh.AccentDeep) }
-                                IconButton(onClick = {
-                                    busy = true
-                                    scope.launch { withContext(Dispatchers.IO) { Api.trashDelete(source, t.id) }; busy = false; reload() }
+                                IconButton(enabled = enabled, onClick = {
+                                    pending = TrashConfirmation.Delete(t)
                                 }) { Icon(Icons.Outlined.DeleteForever, appString(R.string.file_ui_trash_delete_permanently), Modifier.size(21.dp), tint = MaterialTheme.colorScheme.error) }
                             }
                         }
@@ -146,17 +189,29 @@ fun TrashScreen(source: String, onClose: () -> Unit, onChanged: () -> Unit) {
         }
     }
 
-    if (confirmEmpty) AlertDialog(
-        onDismissRequest = { confirmEmpty = false },
+    val confirmation = pending ?: return
+    val single = (confirmation as? TrashConfirmation.Delete)?.item
+    AlertDialog(
+        onDismissRequest = { pending = null },
         shape = RoundedCornerShape(22.dp), containerColor = Fh.Card, titleContentColor = Fh.Text, textContentColor = Fh.Text2,
-        title = { Text(appString(R.string.file_ui_trash_empty_title), fontFamily = Golos, fontWeight = FontWeight.Bold) },
-        text = { Text(appString(R.string.file_ui_trash_empty_warning), fontFamily = Golos) },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmEmpty = false; busy = true
-                scope.launch { withContext(Dispatchers.IO) { Api.trashEmpty(source) }; busy = false; reload() }
-            }) { Text(appString(R.string.file_ui_trash_empty_action), fontFamily = Golos, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error) }
+        title = { Text(appString(if (single == null) R.string.file_ui_trash_empty_title else R.string.trash_delete_title),
+            fontFamily = Golos, fontWeight = FontWeight.Bold) },
+        text = {
+            Text(if (single == null) appString(R.string.file_ui_trash_empty_warning)
+                else appString(R.string.trash_delete_warning, single.name), fontFamily = Golos)
         },
-        dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text(appString(R.string.action_cancel), fontFamily = Golos, color = Fh.Muted) } }
+        confirmButton = {
+            TextButton(enabled = enabled, onClick = {
+                if (pending == confirmation) {
+                    pending = null
+                    if (single == null) perform(R.string.trash_empty_failed) { Api.trashEmpty(source) }
+                    else perform(R.string.trash_delete_failed) { Api.trashDelete(source, single.id) }
+                }
+            }) {
+                Text(appString(if (single == null) R.string.file_ui_trash_empty_action else R.string.file_ui_trash_delete_permanently),
+                    fontFamily = Golos, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = { pending = null }) { Text(appString(R.string.action_cancel), fontFamily = Golos, color = Fh.Muted) } }
     )
 }

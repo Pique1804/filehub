@@ -29,7 +29,15 @@ import kotlinx.coroutines.withContext
 fun RecentsScreen(onOpen: (source: String, parentPath: String) -> Unit, onClose: () -> Unit) {
     var items by remember { mutableStateOf<List<RecentFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { items = withContext(Dispatchers.IO) { Api.recents() }; loading = false }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        loading = true
+        val result = withContext(Dispatchers.IO) { Api.recents() }
+        failed = result == null
+        if (result != null) items = result
+        loading = false
+    }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -40,7 +48,9 @@ fun RecentsScreen(onOpen: (source: String, parentPath: String) -> Unit, onClose:
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                 )
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (!loading && items.isEmpty()) {
+                if (!loading && failed) {
+                    RetryNotice(appString(R.string.recent_failed), Modifier.padding(16.dp)) { attempt++ }
+                } else if (!loading && items.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(appString(R.string.file_ui_recent_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

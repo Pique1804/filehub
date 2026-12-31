@@ -70,6 +70,16 @@ private fun isText(n: String): Boolean {
 }
 
 @Composable
+private fun StaleListingNotice(updated: Long?, onRetry: () -> Unit) {
+    val locale = LocalAppResources.current.configuration.locales[0]
+    val label = if (updated != null) {
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale)
+        appString(R.string.listing_stale, time.format(java.util.Date(updated)))
+    } else appString(R.string.file_ui_file_load_failed)
+    RetryNotice(label, Modifier.padding(vertical = 6.dp), onRetry = onRetry)
+}
+
+@Composable
 private fun PersonalQuotaRow(quota: Api.PersonalQuota) {
     val resources = LocalAppResources.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
@@ -183,6 +193,7 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
     var searchResults by remember { mutableStateOf<Api.FileSearchResult?>(null) }
     var literalSearch by rememberSaveable { mutableStateOf(false) }
     var searchBusy by remember { mutableStateOf(false) }
+    var searchAttempt by remember { mutableIntStateOf(0) }
     // viewers opened directly from a search hit (by absolute source+path)
     var hitImage by remember { mutableStateOf<FileHit?>(null) }
     var hitText by remember { mutableStateOf<FileHit?>(null) }
@@ -193,6 +204,8 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
     var virtual by remember { mutableStateOf<String?>(null) } // null | "recents"
     var recentsList by remember { mutableStateOf<List<RecentFile>>(emptyList()) }
     var virtualLoading by remember { mutableStateOf(false) }
+    var recentFailed by remember { mutableStateOf(false) }
+    var recentAttempt by remember { mutableIntStateOf(0) }
     var online by model.online
     var loadFailed by model.failed
     var infoItem by remember { mutableStateOf<Entry?>(null) }
@@ -292,21 +305,25 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
             else -> openFileExternally(h.source, h.path, h.name)
         }
     }
-    LaunchedEffect(searchQ, literalSearch) {
+    LaunchedEffect(searchQ, literalSearch, searchAttempt) {
         val q = searchQ.trim()
         val useLiteral = literalSearch
         searchResults = null
         if (q.length < 2) { searchBusy = false; return@LaunchedEffect }
         searchBusy = true
         kotlinx.coroutines.delay(300)
-        searchResults = withContext(Dispatchers.IO) { Api.searchFiles(q, useLiteral) }
+        val recipient = Net.captureSession()
+        searchResults = if (recipient == null) Api.FileSearchResult(emptyList(), problem = Api.FileSearchProblem.UNAVAILABLE)
+            else withContext(Dispatchers.IO + recipient) { Api.searchFiles(q, useLiteral) }
         searchBusy = false
     }
 
-    LaunchedEffect(model, virtual, source, quotaRefresh) {
+    LaunchedEffect(model, virtual, source, quotaRefresh, recentAttempt) {
         if (source == null || virtual == "recents") {
             virtualLoading = true
-            recentsList = withContext(Dispatchers.IO) { Api.recents() }
+            val result = withContext(Dispatchers.IO) { Api.recents() }
+            recentFailed = result == null
+            if (result != null) recentsList = result
             virtualLoading = false
         }
     }
@@ -377,6 +394,14 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
                         }
                     }
                     if (searchBusy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Fh.Accent, trackColor = Fh.AccentSoft)
+                    searchResults?.problem?.let { problem ->
+                        val message = when (problem) {
+                            Api.FileSearchProblem.NAMES -> R.string.search_names_failed
+                            Api.FileSearchProblem.CONTENT -> R.string.search_content_failed
+                            Api.FileSearchProblem.UNAVAILABLE -> R.string.search_failed
+                        }
+                        RetryNotice(appString(message), Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) { searchAttempt++ }
+                    }
                 }
             } else if (sel.inSelection) {
                 SelectionHeader(sel.count, onClose = { sel.clear() },
@@ -443,6 +468,7 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
                         color = Fh.Muted, fontSize = 13.5.sp, lineHeight = 19.sp)
                 }
                 res == null -> {}
+                res.isEmpty() && searchResults?.problem != null -> Unit
                 res.isEmpty() -> Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
                     Text(appString(R.string.file_ui_no_results), color = Fh.Muted)
                 }
@@ -455,7 +481,7 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
                 }
             }
         } else if (virtual == "recents") {
-            if (recentsList.isEmpty() && !virtualLoading) {
+            if (recentsList.isEmpty() && !virtualLoading && !recentFailed) {
                 Box(Modifier.fillMaxSize().padding(pad).padding(28.dp), contentAlignment = Alignment.Center) {
                     Text(appString(R.string.file_ui_recent_empty), color = Fh.Muted, fontSize = 13.5.sp)
                 }
@@ -463,6 +489,9 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
                 Modifier.fillMaxSize().padding(pad),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp)
             ) {
+                if (recentFailed && !virtualLoading) item {
+                    RetryNotice(appString(R.string.recent_failed), Modifier.padding(bottom = 10.dp)) { recentAttempt++ }
+                }
                 itemsIndexed(recentsList, key = { _, r -> r.source + "|" + r.path }) { i, r ->
                     GroupedRow(first = i == 0, last = i == recentsList.lastIndex) {
                         RecentRow(r) { openRecent(r) }
@@ -475,6 +504,9 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!loading && loadFailed && sources.isNotEmpty()) item {
+                    StaleListingNotice(model.lastUpdated.value, onRetry = ::reload)
+                }
                 if (!loading && sources.isEmpty()) item {
                     FhEmptyState(Icons.Outlined.Storage, if (!online) appString(R.string.file_ui_server_unavailable) else if (loadFailed) appString(R.string.file_ui_storage_load_failed) else appString(R.string.file_ui_storage_empty),
                         if (!loadFailed) appString(R.string.file_ui_storage_empty_help) else appString(R.string.file_ui_retry_help),
@@ -482,7 +514,10 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
                 }
                 quota?.let { usage -> item(key = "personal-quota") { PersonalQuotaRow(usage) } }
                 items(sources, key = { "disk:" + it.name }) { s -> DiskCard(s) { source = s.name; path = "" } }
-                if (recentsList.isNotEmpty()) item(key = "recent-files") {
+                if (recentFailed && !virtualLoading && !loadFailed) item {
+                    RetryNotice(appString(R.string.recent_failed)) { recentAttempt++ }
+                }
+                if (recentsList.isNotEmpty() && !recentFailed) item(key = "recent-files") {
                     FhSectionLabel(appString(R.string.file_ui_recent), Modifier.padding(4.dp))
                     FhCard {
                         Column {
@@ -501,6 +536,9 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp)
             ) {
                 quota?.let { usage -> item(key = "personal-quota") { PersonalQuotaRow(usage) } }
+                if (!loading && loadFailed && entries.isNotEmpty()) item {
+                    StaleListingNotice(model.lastUpdated.value, onRetry = ::reload)
+                }
                 if (dirs.isNotEmpty()) {
                     item(key = "sec-dirs") { FhSectionLabel(appString(R.string.file_ui_folders), Modifier.padding(start = 4.dp, top = 6.dp, bottom = 8.dp)) }
                     itemsIndexed(dirs, key = { _, e -> keyOf(e) }) { i, e ->

@@ -1,0 +1,19 @@
+<resources>
+    <string name="trash_refresh_failed">Не удалось обновить корзину. Обновите список перед следующим действием.</string>
+    <string name="trash_restore_failed">Сервер не подтвердил восстановление.</string>
+    <string name="trash_empty_failed">Сервер не подтвердил очистку корзины.</string>
+    <string name="trash_delete_failed">Сервер не подтвердил удаление.</string>
+    <string name="trash_delete_title">Удалить навсегда?</string>
+    <string name="trash_delete_warning">«%1$s» будет удалено без возможности восстановления.</string>
+    <string name="refresh_list">Обновить список</string>
+    <string name="listing_stale">Список не обновился. Показаны данные на %1$s.</string>
+    <string name="recent_failed">Не удалось загрузить недавние файлы.</string>
+    <string name="search_failed">Не удалось выполнить поиск</string>
+    <string name="search_partial">Поиск выполнен частично</string>
+    <string name="search_names_failed">Поиск по названию недоступен. Проверено только содержимое.</string>
+    <string name="search_content_failed">Поиск по содержимому недоступен. Проверены только названия.</string>
+    <string name="photo_scene_failed">Поиск по сюжету недоступен. Проверены только надписи.</string>
+    <string name="photo_text_failed">Поиск по надписям недоступен. Проверен только сюжет.</string>
+    <string name="photo_library_stale">Не удалось обновить фотографии. Показана сохранённая лента.</string>
+    <string name="memories_stale">Воспоминания не обновились.</string>
+</resources>

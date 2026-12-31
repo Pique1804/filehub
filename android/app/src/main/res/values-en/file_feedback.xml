@@ -1,0 +1,19 @@
+<resources>
+    <string name="trash_refresh_failed">Could not refresh the trash. Refresh the list before continuing.</string>
+    <string name="trash_restore_failed">The server did not confirm the restore.</string>
+    <string name="trash_empty_failed">The server did not confirm that the trash was emptied.</string>
+    <string name="trash_delete_failed">The server did not confirm deletion.</string>
+    <string name="trash_delete_title">Permanently delete this item?</string>
+    <string name="trash_delete_warning">“%1$s” will be permanently deleted. This cannot be undone.</string>
+    <string name="refresh_list">Refresh list</string>
+    <string name="listing_stale">Could not refresh. Showing the list from %1$s.</string>
+    <string name="recent_failed">Could not load recent files.</string>
+    <string name="search_failed">Search failed</string>
+    <string name="search_partial">Search incomplete</string>
+    <string name="search_names_failed">Name search is unavailable. Only contents were searched.</string>
+    <string name="search_content_failed">Content search is unavailable. Only names were searched.</string>
+    <string name="photo_scene_failed">Visual search is unavailable. Only text was searched.</string>
+    <string name="photo_text_failed">Text search is unavailable. Only visual matches were checked.</string>
+    <string name="photo_library_stale">Could not refresh photos. Showing the saved timeline.</string>
+    <string name="memories_stale">Could not refresh memories.</string>
+</resources>
