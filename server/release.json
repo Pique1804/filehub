@@ -1,10 +1,10 @@
 {
-  "version": "1.40.32",
-  "androidVersion": "1.40.32",
-  "releaseDate": "2026-12-31",
+  "version": "1.40.33",
+  "androidVersion": "1.40.33",
+  "releaseDate": "2027-01-01",
   "changes": [
-    "Verify the saved file contents before returning an earlier upload receipt",
-    "Check the destination before resuming an interrupted Android photo upload",
-    "Recheck the original on Android after a restart and keep both versions when contents differ"
+    "View On this day with animated transitions, pause and swipe gestures. Keep the current photo when the timeline refreshes.",
+    "Track device downloads and retry only failed items.",
+    "Confirm permanent deletion and keep partial search results visible when an index is unavailable."
   ]
 }

@@ -8,6 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 import tarfile
+import tempfile
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'distribution/prebuilt'))
@@ -39,6 +40,23 @@ def installer_revision_sources(repo, base_commit, commit, build_sources):
         raise ValueError('Previous build inputs differ from the current release source')
 
 
+def same_android_sources(repo, original, current):
+    """Keep the signing commit in release.json when only server or docs changed."""
+    ancestor = subprocess.run(['git', 'merge-base', '--is-ancestor', original, current], cwd=repo)
+    if ancestor.returncode != 0:
+        return False
+    return subprocess.run(['git', 'diff', '--quiet', original, current, '--', 'android/'],
+                          cwd=repo).returncode == 0
+
+
+def verify_host_signature(kit, signature, public_key):
+    with tempfile.TemporaryDirectory() as work:
+        path = Path(work) / 'kit.sig'
+        path.write_bytes(signature)
+        subprocess.run(['openssl', 'dgst', '-sha256', '-verify', str(public_key),
+                        '-signature', str(path)], input=kit, check=True, stdout=subprocess.PIPE)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--binary',required=True)
@@ -46,10 +64,17 @@ def main():
     parser.add_argument('--server-manifest',help='filehub-build.json from the same verified build')
     parser.add_argument('--reuse-release-artifacts', action='store_true',
                         help='Reuse verified artifacts from an ancestor with unchanged compiled inputs')
-    parser.add_argument('--host-tools-signing-key', type=Path,
+    parser.add_argument('--reuse-android', action='store_true',
+                        help='Allow a signed APK from an ancestor with an identical Android source tree')
+    signing = parser.add_mutually_exclusive_group()
+    signing.add_argument('--host-tools-signing-key', type=Path,
                         help='Optional release signing key in PEM format for a standalone host kit')
+    signing.add_argument('--host-tools-signature', type=Path, help='Detached signature for the exact host kit')
+    parser.add_argument('--host-tools-public-key', type=Path, help='Trusted PEM key to verify the detached signature')
     parser.add_argument('--output',required=True)
     args=parser.parse_args()
+    if bool(args.host_tools_signature) != bool(args.host_tools_public_key):
+        parser.error('Supply both the detached signature and the trusted public key')
     repo=Path(__file__).resolve().parents[2]
     binary=Path(args.binary);app=Path(args.app_dir);destination=Path(args.output)
     if destination.exists():parser.error('Output already exists; refusing to overwrite')
@@ -97,11 +122,8 @@ def main():
         parser.error('Android manifest requires a full source commit hash')
     if android_commit != commit:
         reusable = args.reuse_release_artifacts and android_commit == build_commit
-        if expected_android != expected:
-            ancestor = subprocess.run(['git', 'merge-base', '--is-ancestor', android_commit, commit], cwd=repo)
-            same_android = subprocess.run(
-                ['git', 'diff', '--quiet', android_commit, commit, '--', 'android/'], cwd=repo)
-            reusable = ancestor.returncode == 0 and same_android.returncode == 0
+        if expected_android != expected or args.reuse_android:
+            reusable = same_android_sources(repo, android_commit, commit)
         if not reusable:
             parser.error('Android build does not match the release or its unchanged Android sources')
     files={}
@@ -115,10 +137,14 @@ def main():
     for script in ('install-ready.sh', 'upgrade-installed.py', 'upgrade-ready.py', 'rollback-retention.py', 'publish-android.py'):
         leaf = 'server/scripts/' + script
         files[leaf] = (repo/leaf).read_bytes()
-    if args.host_tools_signing_key:
+    if args.host_tools_signing_key or args.host_tools_signature:
         kit = build_bundle(repo)
         try:
-            signature = sign_host_tools(kit, args.host_tools_signing_key.resolve(strict=True))
+            if args.host_tools_signature:
+                signature = args.host_tools_signature.read_bytes()
+                verify_host_signature(kit, signature, args.host_tools_public_key)
+            else:
+                signature = sign_host_tools(kit, args.host_tools_signing_key.resolve(strict=True))
         except (OSError, subprocess.CalledProcessError) as error:
             parser.error(f'Could not sign the host tools: {error}')
         files['artifacts/host-tools.tar.gz'] = kit

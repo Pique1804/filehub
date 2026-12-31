@@ -22,16 +22,17 @@ from apk_signature import verified_apk
 from storage_model import Invalid, Storage, legacy_config
 
 SUPPORTED_INSTALLATIONS = {
-    ("1.40.20", 70): "d01c9c1dc34b96044244a13b15c10335a590c16d8a4fcb572153cdf54e330c22",
-    ("1.40.21", 71): "c483b4e23eae8a8b986be73ec74a8482ed58b5838dee0ca0024a275f490c9035",
-    ("1.40.22", 72): "93581dbdc90ac655e91ccf0848f461bec06c93e6f6396a6e39ab8f137c817724",
-    ("1.40.23", 73): "d32f6a8e1de6944f07b610529cb5ab69d73f6df2b7d76e5c840d91aa9ac0d3f0",
-    ("1.40.24", 74): "be986e4ee02411c6a6a0fc0b5a11b90ef2af077e0b426c4e1ab0ef8cec48144d",
-    ("1.40.25", 75): "be986e4ee02411c6a6a0fc0b5a11b90ef2af077e0b426c4e1ab0ef8cec48144d",
+    ("1.40.32", 81): "7c2c6e1a627a814d04db91c4959e623ea7178f13e7aeb3da03cc99dab293b5a6",
 }
-NEW_VERSION = "1.40.26"
-NEW_APP_VERSION = "1.40.25"
-NEW_APP_CODE = 75
+NEW_VERSION = "1.40.33"
+NEW_APP_VERSION = "1.40.33"
+NEW_APP_CODE = 82
+
+
+def check_installed_pair(old_app, binary):
+    expected = SUPPORTED_INSTALLATIONS.get((old_app.get("versionName"), old_app.get("versionCode")))
+    if expected is None or upgrade.sha(binary) != expected:
+        raise upgrade.Refuse("This updater requires the official FileHub Linux 1.40.32 binary and Android 1.40.32")
 
 
 def call(*args):
@@ -159,9 +160,7 @@ def main():
     def inspect():
         _, _, old_app = verified_apk(root / "app")
         old_version = old_app.get("versionName")
-        expected = SUPPORTED_INSTALLATIONS.get((old_version, old_app.get("versionCode")))
-        if expected is None or upgrade.sha(root / "filehub") != expected:
-            raise upgrade.Refuse("This updater expects an official FileHub Linux installation from 1.40.20 through 1.40.25")
+        check_installed_pair(old_app, root / "filehub")
         roots = Storage(catalog, state).paths(legacy_config(installation))
         private_backup(args.backup, [path.resolve() for path in roots.values()], state)
         port = int(catalog["backend_port"])

@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.40.33 (Android, unreleased)
+## 1.40.33
+
+- The Linux installer supports upgrading the official 1.40.32 server and Android package together.
 
 - On this day opens from the selected photo and keeps its place when the timeline refreshes. Hold to pause, swipe to navigate or pull down to close. Failed frames offer retry and skip.
 - Saving files to the device shows progress and the actual outcome for each file. Retry failed saves without downloading successful files again.
