@@ -16,10 +16,7 @@
     <string name="photo_ui_capture_year">Capture year — %1$d</string>
     <string name="photo_ui_filters_empty">Nothing matches these filters.</string>
     <string name="photo_ui_clear_search">Clear search</string>
-    <string name="photo_ui_search_unavailable">Search is unavailable. Check the connection to your server.</string>
     <string name="photo_ui_scene_search_ready">Visual photo search is available</string>
-    <string name="photo_ui_scene_search_unavailable">Search by scene is temporarily unavailable. You can still search for text in photos.</string>
-    <string name="photo_ui_text_search_unavailable">Text search is temporarily unavailable. You can still search by scene.</string>
     <string name="photo_ui_jump_to_date">Jump to a date</string>
     <string name="photo_ui_albums">Albums</string>
     <string name="photo_ui_places">Places</string>
@@ -30,7 +27,6 @@
     <string name="photo_ui_empty_library">Your photos will appear here</string>
     <string name="photo_ui_connect_or_offline">Check your connection or open saved items in Files.</string>
     <string name="photo_ui_searching">Searching photos…</string>
-    <string name="photo_ui_no_text_result">No text matches. Search by scene is temporarily unavailable.</string>
     <string name="photo_ui_search_hint">Try a different description or a word shown in the photo.</string>
     <string name="photo_ui_empty_library_hint">Enable automatic upload in Settings or add photos to a folder on your server.</string>
     <string name="photo_ui_retry">Try again</string>
@@ -43,7 +39,6 @@
     <string name="photo_ui_move_to_trash_message">The files will be moved to the server trash.</string>
     <string name="photo_ui_sync_title">Photo sync</string>
     <string name="photo_ui_open_video">Open video</string>
-    <string name="photo_ui_story_retry">Could not load the frame. Retry</string>
     <string name="photo_ui_properties">Properties</string>
     <string name="photo_ui_rotate">Rotate</string>
     <string name="photo_ui_crop">Crop</string>

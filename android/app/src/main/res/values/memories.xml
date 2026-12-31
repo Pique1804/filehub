@@ -1,0 +1,12 @@
+<resources>
+    <string name="story_position">В этот день · %1$d из %2$d</string>
+    <string name="story_pause">Пауза</string>
+    <string name="story_resume">Продолжить</string>
+    <string name="story_previous">Предыдущий кадр</string>
+    <string name="story_next">Следующий кадр</string>
+    <string name="story_full">Открыть в галерее</string>
+    <string name="story_skip">Пропустить</string>
+    <string name="story_choose">Кадр %1$d из %2$d · %3$s</string>
+    <string name="story_failed">Не удалось загрузить кадр</string>
+    <string name="story_video_failed">Не удалось воспроизвести видео</string>
+</resources>

@@ -1,0 +1,12 @@
+<resources>
+    <string name="story_position">On this day · %1$d of %2$d</string>
+    <string name="story_pause">Pause</string>
+    <string name="story_resume">Resume</string>
+    <string name="story_previous">Previous item</string>
+    <string name="story_next">Next item</string>
+    <string name="story_full">Open in gallery</string>
+    <string name="story_skip">Skip</string>
+    <string name="story_choose">Item %1$d of %2$d · %3$s</string>
+    <string name="story_failed">Could not load this item</string>
+    <string name="story_video_failed">Could not play this video</string>
+</resources>

@@ -9,8 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -21,7 +19,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -39,6 +36,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -79,11 +77,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -98,7 +98,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -109,7 +108,6 @@ import androidx.media3.ui.PlayerView
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import coil.compose.AsyncImage
-import coil.compose.rememberAsyncImagePainter
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.filehub.backup.*
@@ -150,7 +148,7 @@ private fun pid(p: Photo) = p.source + "|" + p.path
 
 // A memory's modTime carries the capture year.
 @Composable
-private fun yearsAgoLabel(modTimeSec: Long): String {
+internal fun yearsAgoLabel(modTimeSec: Long): String {
     val year = Instant.ofEpochSecond(modTimeSec).atZone(ZoneId.systemDefault()).year
     val count = (java.time.Year.now().value - year).coerceAtLeast(0)
     return if (count == 0) appString(R.string.photo_ui_this_year)
@@ -243,7 +241,9 @@ internal fun PhotosScreen(downloads: SaveQueue) {
     var viewerSession by remember { mutableIntStateOf(0) }
     var infoPhoto by remember { mutableStateOf<Photo?>(null) }
     var cropPhoto by remember { mutableStateOf<Photo?>(null) }
-    var storiesIndex by remember { mutableStateOf(-1) } // Instagram-style memories viewer
+    var playback by remember(model) { mutableStateOf<MemoryPlayback?>(null) }
+    val storyTiles = remember(model) { mutableMapOf<Photo, Rect>() }
+    val memoryCards = rememberLazyListState()
     val sel = rememberSelection()
     // status for the header pill — same data the old cloud icon reflected
     val workInfos by Backup.workInfos(ctx).collectAsStateWithLifecycle(emptyList())
@@ -595,14 +595,14 @@ internal fun PhotosScreen(downloads: SaveQueue) {
             } else {
                 val effectiveCols = cols.intValue * maxOf(1, LocalConfiguration.current.screenWidthDp / 600)
                 val groupedState=rememberUpdatedState(grouped)
-                val thumbW = thumbWidthFor(cols.value)
+                val thumbW = thumbWidthFor(cols.intValue)
 
                 Box(Modifier.fillMaxSize().pointerInput(Unit) {
                     // pinch on the Initial pass: parent claims 2-finger gestures before the
                     // grid's scroll consumes them; single-finger drags fall through to scroll.
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        val startCols = cols.value
+                        val startCols = cols.intValue
                         var acc = 1f
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -614,7 +614,7 @@ internal fun PhotosScreen(downloads: SaveQueue) {
                             if (event.changes.count { it.pressed } >= 2) {
                                 acc *= event.calculateZoom()
                                 val target = (startCols / acc).roundToInt().coerceIn(2, 6)
-                                if (target != cols.value) {
+                                if (target != cols.intValue) {
                                     val leading=(if(memories.isNotEmpty()&&!favFilter)1 else 0)
                                     val item=gridState.layoutInfo.visibleItemsInfo.firstOrNull {it.contentType=="photo"}?.index
                                     pendingAnchor=if((cols.intValue>=6)!=(target>=6))item?.let {groupedState.value.sectionAt((it-leading).coerceAtLeast(0))?.key}?.let {if(target>=6)it.take(7) else it.take(7)+"-31"} else null
@@ -638,14 +638,17 @@ internal fun PhotosScreen(downloads: SaveQueue) {
                                         Spacer(Modifier.weight(1f))
                                         Text(appString(R.string.photo_ui_on_this_day), fontSize = 12.5.sp, color = Fh.Muted)
                                     }
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    LazyRow(state = memoryCards, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         items(memories, key = { "m_" + pid(it) }) { mp ->
+                                            DisposableEffect(mp) { onDispose { storyTiles.remove(mp) } }
                                             Box(Modifier.size(118.dp, 158.dp).clip(RoundedCornerShape(16.dp)).background(Fh.BgAlt)
-                                                .combinedClickableSimple { storiesIndex = memories.indexOf(mp).coerceAtLeast(0) }) {
+                                                .onGloballyPositioned { coords ->
+                                                    val pos = coords.positionInWindow()
+                                                    storyTiles[mp] = Rect(pos.x, pos.y, pos.x + coords.size.width, pos.y + coords.size.height)
+                                                }
+                                                .combinedClickableSimple { playback = MemoryPlayback.open(memories, mp) }) {
                                                 AsyncImage(
-                                                    ImageRequest.Builder(ctx).data(Api.photoThumbUrl(mp, GRID_THUMB)).size(GRID_THUMB)
-                                                        .memoryCacheKey(prefs.accountScope() + "|" + pid(mp) + "|"+mp.revision+"@" + GRID_THUMB + "v2")
-                                                        .diskCacheKey(prefs.accountScope() + "|" + pid(mp) + "|"+mp.revision+"@" + GRID_THUMB + "v2").build(),
+                                                    remember(ctx, model.account, mp) { storyRequest(ctx, model.account, mp, true) },
                                                     contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
                                                 // Keep the capture age legible on the thumbnail.
                                                 Box(Modifier.matchParentSize().background(
@@ -830,8 +833,21 @@ internal fun PhotosScreen(downloads: SaveQueue) {
         CropScreen(p.source, p.path, onCropped = { cropPhoto = null; reload() }) { cropPhoto = null }
     }
 
-    if (storiesIndex >= 0 && memories.isNotEmpty())
-        StoriesViewer(memories, storiesIndex, onOpenFull = { p -> storiesIndex = -1; openViewer(memories, memories.indexOf(p)) }) { storiesIndex = -1 }
+    playback?.let { session ->
+        StoriesViewer(session, model.account, tileFor = { storyTiles[it] }, onOpenFull = { index ->
+            playback = null
+            openViewer(session.photos, index)
+        }, onClose = { playback = null }, onSlideSelected = { selected ->
+            // Keep the correct return destination in view, even after a jump in the filmstrip.
+            val target = memories.indexOf(selected)
+            val layout = memoryCards.layoutInfo
+            if (target >= 0 && target < layout.totalItemsCount && layout.visibleItemsInfo.isNotEmpty() &&
+                layout.visibleItemsInfo.none { it.index == target && it.offset >= layout.viewportStartOffset &&
+                    it.offset + it.size <= layout.viewportEndOffset }) {
+                memoryCards.scrollToItem(target)
+            }
+        })
+    }
 
 
     if (showAlbums) AlbumsScreen(
@@ -870,164 +886,6 @@ internal fun PhotoCalendarDialog(
     }
 }
 
-// Instagram-stories memories viewer: auto-advancing full-screen cards with segmented
-// progress bars on top, tap-left/right to move, long-press to pause, swipe down to close.
-@OptIn(ExperimentalFoundationApi::class)
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable
-private fun StoriesViewer(photos: List<Photo>, start: Int, onOpenFull: (Photo) -> Unit, onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    var idx by remember { mutableStateOf(start.coerceIn(0, photos.lastIndex)) }
-    var paused by remember { mutableStateOf(false) }
-    var videoFailed by remember(idx) { mutableStateOf(false) }
-    var previewFailed by remember(idx) { mutableStateOf(false) }
-    var retryPreview by remember(idx) { mutableIntStateOf(0) }
-    val progress = remember(idx) { Animatable(0f) }
-    var dragY by remember { mutableStateOf(0f) }
-    val p = photos[idx]
-    val account = remember(ctx) { Prefs(ctx).accountScope() }
-    var shown by remember(account) { mutableStateOf<Pair<Photo, Painter>?>(null) }
-    val photoReady = shown?.first == p
-    val photoRequest = remember(account, p) { storyPreviewRequest(ctx, account, p) }
-    key(account, p, retryPreview) {
-        rememberAsyncImagePainter(
-            model = photoRequest,
-            onSuccess = { shown = p to it.painter },
-            onError = { previewFailed = true },
-        )
-    }
-    val preloadAdjacent = photoReady || p.isVideo
-    LaunchedEffect(idx, preloadAdjacent, account) {
-        if (preloadAdjacent) {
-            // Keep at most one adjacent request active outside the current frame.
-            val adjacent = photos.getOrNull(idx + 1) ?: photos.getOrNull(idx - 1)
-            adjacent?.let { ctx.imageLoader.execute(storyPreviewRequest(ctx, account, it)) }
-        }
-    }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val storyPlayer = remember(idx) {
-        if (!p.isVideo) null else ExoPlayer.Builder(ctx)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(Net.client)))
-            .build().apply {
-                setMediaItem(MediaItem.fromUri(Api.downloadUrl(p.source, p.path, inline = true)))
-                addListener(object : Player.Listener {
-                    override fun onPlayerError(error: PlaybackException) { videoFailed = true }
-                })
-                prepare(); playWhenReady = true
-            }
-    }
-    DisposableEffect(storyPlayer) { onDispose { storyPlayer?.release() } }
-    DisposableEffect(storyPlayer, lifecycleOwner, paused) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) storyPlayer?.pause()
-            if (event == Lifecycle.Event.ON_START && !paused) storyPlayer?.play()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    LaunchedEffect(idx, paused, storyPlayer, photoReady) {
-        if (p.isVideo) {
-            val player = storyPlayer ?: return@LaunchedEffect
-            player.playWhenReady = !paused
-            while (true) {
-                val duration = player.duration
-                if (duration > 0) progress.snapTo((player.currentPosition.toFloat() / duration).coerceIn(0f, 1f))
-                if (player.playbackState == Player.STATE_ENDED) {
-                    if (idx < photos.lastIndex) idx++ else onClose()
-                    break
-                }
-                delay(80)
-            }
-        } else {
-            if (paused || !photoReady) return@LaunchedEffect
-            if (progress.value >= 1f) progress.snapTo(0f)
-            val remaining = ((1f - progress.value) * 5000).toInt().coerceAtLeast(1)
-            progress.animateTo(1f, tween(remaining, easing = LinearEasing))
-            if (idx < photos.lastIndex) idx++ else onClose()
-        }
-    }
-
-    val locale = LocalAppResources.current.configuration.locales[0]
-    val dateStr = remember(p.modTime, locale) {
-        Instant.ofEpochSecond(p.modTime).atZone(ZoneId.systemDefault()).toLocalDate()
-            .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale))
-    }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)
-            .graphicsLayer { translationY = dragY }
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = { if (dragY > size.height * 0.15f) onClose() else dragY = 0f },
-                    onDragCancel = { dragY = 0f }
-                ) { _, a -> if (a > 0 || dragY > 0) dragY = (dragY + a).coerceAtLeast(0f) }
-            }) {
-            shown?.let { (photo, painter) ->
-                Image(painter, contentDescription = photo.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            }
-            if (storyPlayer != null) AndroidView(
-                factory = { c ->
-                    PlayerView(c).apply {
-                        player = storyPlayer; useController = false
-                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    }
-                },
-                update = { it.player = storyPlayer },
-                modifier = Modifier.fillMaxSize()
-            )
-            // tap zones: left third = back, right two-thirds = forward; long-press = pause
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(idx) {
-                    detectTapGestures(onTap = { if (idx > 0) { idx--; } else onClose() }, onLongPress = { paused = true }, onPress = { tryAwaitRelease(); paused = false })
-                })
-                Box(Modifier.weight(2f).fillMaxHeight().pointerInput(idx) {
-                    detectTapGestures(
-                        onTap = { if (idx < photos.lastIndex) { idx++ } else onClose() },
-                        onDoubleTap = { onOpenFull(photos[idx]) },
-                        onLongPress = { paused = true }, onPress = { tryAwaitRelease(); paused = false })
-                })
-            }
-            // segmented progress bars
-            Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                photos.forEachIndexed { i, _ ->
-                    val f = when { i < idx -> 1f; i == idx -> progress.value; else -> 0f }
-                    Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.35f))) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(2.dp)).background(Color.White))
-                    }
-                }
-            }
-            Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 22.dp)) {
-                Text(yearsAgoLabel(p.modTime), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text(dateStr, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
-            }
-            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 14.dp, end = 8.dp)
-                .background(Color(0x1AFFFFFF), CircleShape)) {
-                Icon(Icons.Rounded.Close, appString(R.string.action_close), Modifier.size(18.dp), tint = Color.White)
-            }
-            if (p.isVideo && paused) Icon(Icons.Rounded.PlayCircle, null, Modifier.align(Alignment.Center).size(64.dp), tint = Color.White.copy(alpha = 0.85f))
-            if (videoFailed) Button(onClick = { onOpenFull(p) }, modifier = Modifier.align(Alignment.Center)) {
-                Text(appString(R.string.photo_ui_open_video))
-            }
-            if (previewFailed && !p.isVideo) {
-                Button(
-                    onClick = { previewFailed = false; retryPreview++ },
-                    modifier = Modifier.align(Alignment.Center),
-                ) { Text(appString(R.string.photo_ui_story_retry)) }
-            } else if (shown == null && !p.isVideo) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = Color.White)
-            }
-        }
-    }
-}
-
-private fun storyPreviewRequest(ctx: android.content.Context, account: String, photo: Photo): ImageRequest {
-    val key = "$account|${pid(photo)}|${photo.revision}@story"
-    return ImageRequest.Builder(ctx).data(Api.photoThumbUrl(photo, 1280)).size(1280)
-        .memoryCacheKey(key).diskCacheKey(key).crossfade(false).build()
-}
 
 @Composable
 private fun BarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, tint: Color = Fh.Text2, onClick: () -> Unit) {

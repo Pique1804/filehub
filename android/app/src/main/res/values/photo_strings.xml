@@ -16,10 +16,7 @@
     <string name="photo_ui_capture_year">Год съёмки — %1$d</string>
     <string name="photo_ui_filters_empty">По этим условиям ничего не найдено.</string>
     <string name="photo_ui_clear_search">Очистить поиск</string>
-    <string name="photo_ui_search_unavailable">Поиск сейчас недоступен. Проверь соединение с сервером.</string>
     <string name="photo_ui_scene_search_ready">Поиск по содержимому доступен</string>
-    <string name="photo_ui_scene_search_unavailable">Поиск по сюжету временно недоступен; надписи на фото ищутся.</string>
-    <string name="photo_ui_text_search_unavailable">Поиск по надписям временно недоступен; поиск по сюжету работает.</string>
     <string name="photo_ui_jump_to_date">К дате</string>
     <string name="photo_ui_albums">Альбомы</string>
     <string name="photo_ui_places">Места</string>
@@ -30,7 +27,6 @@
     <string name="photo_ui_empty_library">Здесь будут ваши фотографии</string>
     <string name="photo_ui_connect_or_offline">Проверьте соединение или откройте сохранённые файлы в разделе «Файлы».</string>
     <string name="photo_ui_searching">Ищем на фотографиях…</string>
-    <string name="photo_ui_no_text_result">В надписях совпадений нет. Поиск по сюжету временно недоступен.</string>
     <string name="photo_ui_search_hint">Попробуйте другое описание или слово на снимке.</string>
     <string name="photo_ui_empty_library_hint">Включите автозагрузку в настройках или добавьте фото в папку на сервере.</string>
     <string name="photo_ui_retry">Повторить</string>
@@ -43,7 +39,6 @@
     <string name="photo_ui_move_to_trash_message">Файлы будут перемещены в корзину сервера.</string>
     <string name="photo_ui_sync_title">Синхронизация фото</string>
     <string name="photo_ui_open_video">Открыть видео</string>
-    <string name="photo_ui_story_retry">Кадр не загрузился. Повторить</string>
     <string name="photo_ui_properties">Свойства</string>
     <string name="photo_ui_rotate">Повернуть</string>
     <string name="photo_ui_crop">Обрезать</string>
