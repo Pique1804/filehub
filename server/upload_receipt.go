@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -103,14 +104,32 @@ func saveUploadReceipt(staging, id string, r uploadReceipt) error {
 	return syncFile(dir)
 }
 
-func receiptCurrent(r uploadReceipt) bool {
+// Only replayed receipts need a fresh read. Normal publication already
+// computes the digest while reading the completed staging file.
+func receiptCurrent(ctx context.Context, r uploadReceipt) (bool, error) {
 	source, path := resolveAlias(r.Source, r.Path)
-	full, ok := safePath(source, path)
-	if !ok {
-		return false
+	if _, ok := safePath(source, path); !ok || len(r.SHA256) != sha256.Size*2 {
+		return false, nil
 	}
-	st, err := os.Stat(full)
-	return err == nil && st.Mode().IsRegular() && st.Size() == r.Size && st.ModTime().UnixNano() == r.Modified
+	root, err := os.OpenRoot(byName[source])
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	st, err := root.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !st.Mode().IsRegular() || st.Size() != r.Size || st.ModTime().UnixNano() != r.Modified {
+		return false, err
+	}
+	select {
+	case uploadPreflightReads <- struct{}{}:
+		defer func() { <-uploadPreflightReads }()
+	default:
+		return false, errors.New("receipt verification busy")
+	}
+	return checkUploadCandidate(ctx, root, path, st, r.Size, r.SHA256, false)
 }
 
 func canReadUploadReceipt(account profileIdentity, saved uploadReceipt) bool {
@@ -142,7 +161,12 @@ func uploadReceiptHandler(staging string) http.HandlerFunc {
 			http.Error(w, "receipt not found", http.StatusNotFound)
 			return
 		}
-		if !receiptCurrent(r) {
+		current, err := receiptCurrent(req.Context(), r)
+		if err != nil {
+			http.Error(w, "receipt verification unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if !current {
 			http.Error(w, "saved file changed or missing", http.StatusGone)
 			return
 		}
@@ -165,7 +189,14 @@ func finishTUSUpload(h tusd.HookEvent, staging string) (tusd.HTTPResponse, error
 		return tusd.HTTPResponse{}, fmt.Errorf("upload owner mismatch")
 	}
 	if r, err := readUploadReceipt(staging, h.Upload.ID); err == nil {
-		if !canReadUploadReceipt(account, r) || !receiptCurrent(r) {
+		if !canReadUploadReceipt(account, r) {
+			return tusd.HTTPResponse{}, fmt.Errorf("upload receipt unavailable")
+		}
+		current, err := receiptCurrent(h.Context, r)
+		if err != nil {
+			return tusd.HTTPResponse{}, err
+		}
+		if !current {
 			return tusd.HTTPResponse{}, fmt.Errorf("saved file changed")
 		}
 		return receiptResponse(r), nil

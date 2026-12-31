@@ -1,10 +1,10 @@
 {
-  "version": "1.40.31",
-  "androidVersion": "1.40.31",
-  "releaseDate": "2026-12-13",
+  "version": "1.40.32",
+  "androidVersion": "1.40.32",
+  "releaseDate": "2026-12-31",
   "changes": [
-    "Start a new Android photo upload or manual sync while a previous retry is waiting",
-    "Keep active transfers running and respect Wi-Fi and battery settings",
-    "Show the next retry time and refresh photo counts after partial verification"
+    "Verify the saved file contents before returning an earlier upload receipt",
+    "Check the destination before resuming an interrupted Android photo upload",
+    "Recheck the original on Android after a restart and keep both versions when contents differ"
   ]
 }

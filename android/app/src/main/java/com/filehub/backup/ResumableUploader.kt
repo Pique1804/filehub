@@ -131,11 +131,19 @@ object ResumableUploader {
         }
     }
 
-    private suspend fun offset(url: String): Long? {
+    private suspend fun offset(url: String, source: String, folder: String, item: MediaScanner.Item): Long? {
         execute(Request.Builder().url(url).header("Tus-Resumable",TUS).head().build()).use { r ->
             r.checkPersonalQuota()
             if(r.code==404 || r.code==410) return null
             if(!r.isSuccessful) throw UploadException(UploadError.OFFSET_FAILED, r.code)
+            // Validate the destination before sending any more bytes. A stale
+            // URL can point at an unfinished upload for another directory.
+            val metadata = r.header("Upload-Metadata")?.split(',')?.map { it.trim() } ?: return null
+            fun value(key: String) = metadata.singleOrNull { it.substringBefore(' ') == key }
+                ?.substringAfter(' ', "")
+            if (r.header("Upload-Length")?.toLongOrNull() != item.size ||
+                value("source") != b64(source) || value("filename") != b64(item.name) ||
+                value("path") != b64(folder)) return null
             return r.header("Upload-Offset")?.toLongOrNull() ?: throw UploadException(UploadError.NO_OFFSET)
         }
     }
@@ -145,6 +153,23 @@ object ResumableUploader {
         while(left>0) { val n=stream.skip(left); if(n>0) left-=n else if(stream.read()>=0) left-- else throw UploadException(UploadError.FILE_CHANGED) }
     }
 
+    // Mirror uploadCandidateName on the server, including its last-dot extension
+    // rule. A receipt for an equal file in a child folder is a different upload.
+    internal fun matchesDestination(path: String, folder: String, name: String): Boolean {
+        val prefix = folder.trim('/').let { if (it.isEmpty()) "" else "$it/" }
+        if (!path.startsWith(prefix) || name.isEmpty() || name == "." || name == ".." ||
+            '/' in name || '\\' in name || name.startsWith(".filehub-")) return false
+        val leaf = path.removePrefix(prefix)
+        if (leaf == name) return true
+        val dot = name.lastIndexOf('.').let { if (it < 0) name.length else it }
+        val start = name.take(dot) + " ("
+        val end = ")" + name.substring(dot)
+        val digits = leaf.length - start.length - end.length
+        if (digits !in 1..4 || !leaf.startsWith(start) || !leaf.endsWith(end)) return false
+        val number = leaf.substring(start.length, start.length + digits)
+        return number.first() != '0' && number.all { it in '0'..'9' }
+    }
+
     internal suspend fun upload(ctx: Context, p: Prefs, item: MediaScanner.Item, ledger: BackupLedger,
         scope: String, checkActive: () -> Unit, onProgress: (Long,Long) -> Unit,
         onPhase: (UploadPhase) -> Unit, targetSource: String = p.source, targetFolder: String = p.folder): Api.UploadReceipt {
@@ -152,22 +177,27 @@ object ResumableUploader {
         val legacy=ctx.getSharedPreferences("filehub_tus",Context.MODE_PRIVATE)
         val key=sessionKey(scope,item)
         val saved=ledger.transfer(scope,item)
-        var url=(saved.url ?: legacy.getString(key,null))?.takeIf(::sameServer)
-        var localHash=saved.hash?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
+        val restoredUrl=(saved.url ?: legacy.getString(key,null))?.takeIf(::sameServer)
+        var url=restoredUrl
+        // A persisted digest can describe a previous file with the same size
+        // and timestamp. Only reuse digests computed within this invocation.
+        var localHash: String?=null
+        fun mismatch(): Nothing {
+            ledger.saveTransfer(scope,item,null,null)
+            legacy.edit().remove(key).apply()
+            throw UploadException(UploadError.FILE_MISMATCH)
+        }
         suspend fun verify(remote: Api.UploadReceipt): Api.UploadReceipt {
             checkActive(); onPhase(UploadPhase.VERIFYING)
+            if(remote.size!=item.size || !matchesDestination(remote.path,folder,item.name)) mismatch()
             if(localHash==null) {
                 localHash=BackupLedger.hashLocal(ctx,item,checkActive)
                     ?: throw UploadException(UploadError.ORIGINAL_UNVERIFIED)
                 ledger.saveTransfer(scope,item,url,localHash)
             }
             checkActive()
-            val expectedPrefix=folder.trim('/').let { if(it.isEmpty()) "" else "$it/" }
-            if(remote.size!=item.size || !remote.sha256.equals(localHash,true) || !remote.path.startsWith(expectedPrefix)) {
-                ledger.saveTransfer(scope,item,null,null)
-                throw UploadException(UploadError.FILE_MISMATCH)
-            }
             if(!MediaScanner.unchanged(ctx,item)) throw UploadException(UploadError.FILE_CHANGED_DURING_UPLOAD)
+            if(!remote.sha256.equals(localHash,true)) mismatch()
             legacy.edit().remove(key).apply()
             onProgress(item.size,0)
             return remote
@@ -178,20 +208,20 @@ object ResumableUploader {
             checkActive()
             try {
                 url?.let { receipt(it,source) }?.let { return verify(it) }
-                var at=url?.let { offset(it) }
+                var at=url?.let { offset(it,source,folder,item) }
                 if(at==null || at<0 || at>item.size) {
                     if(!checkedExisting) {
                         checkedExisting=true
                         if(preflight(source,folder,item)?.optBoolean("candidate")==true) {
                             onPhase(UploadPhase.VERIFYING)
-                            val hash=BackupLedger.hashLocal(ctx,item,checkActive)
+                            val hash=localHash ?: BackupLedger.hashLocal(ctx,item,checkActive)
                             checkActive()
                             if(hash!=null) {
                                 val existing=preflight(source,folder,item,hash)
                                 val savedPath=existing?.optString("path").orEmpty()
                                 if(existing!=null && existing.optString("source")==source &&
                                     existing.optLong("size",-1)==item.size && existing.optString("sha256")==hash &&
-                                    savedPath.isNotEmpty() && savedPath.substringBeforeLast('/',"")==folder.trim('/')) {
+                                    matchesDestination(savedPath,folder,item.name)) {
                                     url=null
                                     localHash=hash
                                     ledger.saveTransfer(scope,item,null,hash)
@@ -266,6 +296,15 @@ object ResumableUploader {
                 return verify(receipt(url!!,source) ?: throw UploadException(UploadError.NO_RECEIPT))
             } catch(e: IOException) {
                 if (e is UploadException && e.reason == UploadError.PERSONAL_QUOTA_FULL) throw e
+                if (e is UploadException && e.reason == UploadError.FILE_MISMATCH) {
+                    // Re-probe the intended destination once for a stale session.
+                    // Never loop on a bad confirmation from a fresh upload.
+                    if (url == null || url != restoredUrl) throw e
+                    url = null
+                    failures++
+                    if (failures >= 4) throw e
+                    continue
+                }
                 checkActive(); failures++
                 if(failures>=4) throw e
                 onPhase(UploadPhase.RECONNECTING)

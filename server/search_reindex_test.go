@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,11 +107,11 @@ func TestReindexPrunesMissingTextAndAllowsMoveRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt := uploadReceipt{Source: "T", Path: filename, Size: stat.Size(), Modified: stat.ModTime().UnixNano()}
+	receipt := uploadReceipt{Source: "T", Path: filename, Size: stat.Size(), Modified: stat.ModTime().UnixNano(), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("source review")))}
 	response := httptest.NewRecorder()
 	handleMove(response, httptest.NewRequest(http.MethodPost, "/api/move?source=T&path=move.txt&destSource=target", nil))
-	if response.Code != http.StatusOK || !receiptCurrent(receipt) {
-		t.Fatalf("retry status=%d, body=%s, receipt current=%t", response.Code, response.Body, receiptCurrent(receipt))
+	if current, err := receiptCurrent(t.Context(), receipt); response.Code != http.StatusOK || err != nil || !current {
+		t.Fatalf("retry status=%d, body=%s, receipt current=%t err=%v", response.Code, response.Body, current, err)
 	}
 	for path, want := range map[string]string{
 		filepath.Join(target, filename):                 "source review",

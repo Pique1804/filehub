@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.40.32
+
+- FileHub checks the stored file contents before replaying an upload confirmation. This catches changes even when the file size and timestamp match.
+- Android checks the destination before resuming an interrupted photo upload and rechecks the local file after a restart. Files with the same name and different contents are kept separately.
+- A busy server can defer verification without losing the upload receipt. The app can retry without resending the completed file.
+
 ## 1.40.31 (Android)
 
 - A new photo or a tap on **Sync now** can start a transfer while an earlier attempt is waiting to retry. Active transfers keep running. Wi-Fi and battery settings still apply.

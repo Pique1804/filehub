@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -183,8 +185,8 @@ func TestCrossVolumeMoveKeepsUploadReceiptCurrent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			receipt := uploadReceipt{Source: "T", Path: rel, Size: st.Size(), Modified: st.ModTime().UnixNano()}
-			if !receiptCurrent(receipt) {
+			receipt := uploadReceipt{Source: "T", Path: rel, Size: st.Size(), Modified: st.ModTime().UnixNano(), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(original)))}
+			if current, err := receiptCurrent(t.Context(), receipt); err != nil || !current {
 				t.Fatal("fixture receipt was not current before the move")
 			}
 			req := httptest.NewRequest(http.MethodPost, "/api/move?source=T&path="+movePath+"&destSource=TARGET", nil)
@@ -193,7 +195,7 @@ func TestCrossVolumeMoveKeepsUploadReceiptCurrent(t *testing.T) {
 			if res.Code != http.StatusOK {
 				t.Fatalf("move status = %d, body = %s", res.Code, res.Body)
 			}
-			if !receiptCurrent(receipt) {
+			if current, err := receiptCurrent(t.Context(), receipt); err != nil || !current {
 				t.Fatal("upload receipt stopped resolving to its original revision after the move")
 			}
 			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {

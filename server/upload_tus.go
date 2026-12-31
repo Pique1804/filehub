@@ -284,7 +284,16 @@ func retryTUSPublication(w http.ResponseWriter, r *http.Request, staging string)
 	}
 	var response tusd.HTTPResponse
 	if saved, readErr := readUploadReceipt(staging, id); readErr == nil {
-		if !canReadUploadReceipt(account, saved) || !receiptCurrent(saved) || saved.Size != offset {
+		if !canReadUploadReceipt(account, saved) || saved.Size != offset {
+			http.NotFound(w, r)
+			return
+		}
+		current, err := receiptCurrent(r.Context(), saved)
+		if err != nil {
+			http.Error(w, "receipt verification unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if !current {
 			http.NotFound(w, r)
 			return
 		}

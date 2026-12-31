@@ -117,32 +117,42 @@ func (r uploadPreflightReader) Read(p []byte) (int, error) {
 }
 
 func verifiedUploadCandidate(ctx context.Context, root *os.Root, path string, before os.FileInfo, size int64, hash string, syncReceipt bool) bool {
+	matched, err := checkUploadCandidate(ctx, root, path, before, size, hash, syncReceipt)
+	return err == nil && matched
+}
+
+// Preflight can skip an unreadable candidate. Receipt recovery must distinguish
+// an I/O failure from a completed check that found different bytes.
+func checkUploadCandidate(ctx context.Context, root *os.Root, path string, before os.FileInfo, size int64, hash string, syncReceipt bool) (bool, error) {
 	file, err := root.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer file.Close()
 	opened, err := file.Stat()
 	if err != nil || !os.SameFile(before, opened) || before.ModTime() != opened.ModTime() {
-		return false
+		return false, err
 	}
 	matched, err := verifyFileReader(file, uploadPreflightReader{ctx: ctx, file: file}, size, hash)
-	if err != nil || !matched || ctx.Err() != nil {
-		return false
+	if err != nil || !matched {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	if syncReceipt {
-		if file.Sync() != nil {
-			return false
+		if err := file.Sync(); err != nil {
+			return false, err
 		}
 		parent, err := root.Open(filepath.Dir(path))
 		if err != nil {
-			return false
+			return false, err
 		}
 		defer parent.Close()
-		if parent.Sync() != nil {
-			return false
+		if err := parent.Sync(); err != nil {
+			return false, err
 		}
 	}
 	current, err := root.Lstat(path)
-	return err == nil && os.SameFile(opened, current) && current.Size() == size && opened.ModTime() == current.ModTime()
+	return err == nil && os.SameFile(opened, current) && current.Size() == size && opened.ModTime() == current.ModTime(), err
 }
