@@ -106,7 +106,8 @@
     <string name="file_ui_trash_restore">Восстановить</string>
     <string name="file_ui_trash_delete_permanently">Удалить навсегда</string>
     <string name="file_ui_trash_empty_title">Очистить корзину?</string>
-    <string name="file_ui_trash_empty_warning">Все файлы в корзине будут удалены безвозвратно.</string>
+    <string name="file_ui_trash_empty_warning">Всё содержимое корзины «%1$s» будет удалено без возможности восстановления.</string>
+    <string name="trash_delete_folder">Папка «%1$s» и всё её содержимое будут удалены без возможности восстановления.</string>
     <string name="file_ui_today">сегодня</string>
     <string name="file_ui_yesterday">вчера</string>
     <string name="file_ui_versions_loading">Загрузка…</string>

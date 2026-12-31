@@ -106,7 +106,8 @@
     <string name="file_ui_trash_restore">Restore</string>
     <string name="file_ui_trash_delete_permanently">Delete permanently</string>
     <string name="file_ui_trash_empty_title">Empty Trash?</string>
-    <string name="file_ui_trash_empty_warning">All files in Trash will be permanently deleted.</string>
+    <string name="file_ui_trash_empty_warning">Everything in the trash for “%1$s” will be permanently deleted.</string>
+    <string name="trash_delete_folder">“%1$s” and everything inside this folder will be permanently deleted.</string>
     <string name="file_ui_today">today</string>
     <string name="file_ui_yesterday">yesterday</string>
     <string name="file_ui_versions_loading">Loading…</string>

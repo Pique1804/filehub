@@ -91,6 +91,16 @@ class LibraryResponsesTest {
         assertEquals(requests, server.requestCount)
     }
 
+    @Test fun malformedPhotoResponsesCannotBecomeBrokenViewerItems() = runBlocking {
+        val badTime = row.replace("\"size\":12", "\"modTime\":9223372036854775807")
+        ok("""{"photos":[$badTime]}""")
+        assertNull(Api.onThisDay())
+        ok("""{"photos":[{}]}""")
+        assertFalse(Api.searchPhotosText("sun").available)
+        ok("""{"photos":[{"name":"sun.jpg","path":"Album/sun.jpg","source":null}]}""")
+        assertFalse(Api.searchSemantic("sun").available)
+    }
+
     @Test fun eitherFileIndexCanFailIndependently() = runBlocking {
         unavailable()
         ok(byText)

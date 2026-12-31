@@ -137,6 +137,16 @@ object Api {
         val nextCursor: String = "",
     )
 
+    // Both search and memories can open the same full-screen viewer. Reject incomplete
+    // items and unrenderable dates before handing them to the UI or the image loader.
+    private fun libraryPhoto(o: JSONObject): Photo {
+        fun field(key: String) = o.getString(key).also { require(!o.isNull(key) && it.isNotBlank()) }
+        val captured = o.optLong("modTime")
+        java.time.Instant.ofEpochSecond(captured).atZone(ZoneId.systemDefault())
+        return Photo(field("name"), field("path"), field("source"), captured, o.optBoolean("isVideo"),
+            o.optString("revision"), o.optLong("size"))
+    }
+
     // The server applies type and capture year to the whole scoped timeline.
     // Queries without those filters keep the usual OCR results.
     suspend fun searchPhotosText(q: String, cursor: String = ""): PhotoSearchResult {
@@ -145,11 +155,7 @@ object Api {
             val query = "q=${enc(q)}&mode=auto&zone=$zone&limit=240&after=${enc(cursor)}"
             val data = getSearchJson("/api/search/photos/text?$query") ?: return PhotoSearchResult(emptyList(), false)
             val arr = data.optJSONArray("photos") ?: return PhotoSearchResult(emptyList(), false)
-            val out = ArrayList<Photo>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                out.add(Photo(o.optString("name"), o.optString("path"), o.optString("source"), o.optLong("modTime"), o.optBoolean("isVideo"),o.optString("revision"),o.optLong("size")))
-            }
+            val out = List(arr.length()) { libraryPhoto(arr.getJSONObject(it)) }
             PhotoSearchResult(out, true, readSearchIntent(data), data.optInt("count", out.size), data.optString("nextCursor"))
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { PhotoSearchResult(emptyList(), false) }
@@ -168,11 +174,7 @@ object Api {
         return try {
             val data = getSearchJson("/api/search/semantic?q=${enc(q)}&k=48") ?: return PhotoSearchResult(emptyList(), false)
             val arr = data.optJSONArray("photos") ?: return PhotoSearchResult(emptyList(), false)
-            val out = ArrayList<Photo>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                out.add(Photo(o.optString("name"), o.optString("path"), o.optString("source"), o.optLong("modTime"), o.optBoolean("isVideo"),o.optString("revision"),o.optLong("size")))
-            }
+            val out = List(arr.length()) { libraryPhoto(arr.getJSONObject(it)) }
             PhotoSearchResult(out, true)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { PhotoSearchResult(emptyList(), false) }
@@ -305,10 +307,8 @@ object Api {
             val id = o.getString("id").also { require(it.isNotBlank()) }
             TrashItem(id, o.getString("name"), o.optString("origPath"), o.optLong("deletedAt"), o.optBoolean("isDir"), o.optLong("size"))
         }?.distinctBy { it.id }
-    fun onThisDay(): List<Photo>? = readList("/api/photos/onthisday", "photos") { o ->
-        Photo(o.getString("name"), o.getString("path"), o.getString("source"), o.optLong("modTime"),
-            o.optBoolean("isVideo"), o.optString("revision"), o.optLong("size"))
-    }?.distinctBy { it.source to it.path }
+    fun onThisDay(): List<Photo>? = readList("/api/photos/onthisday", "photos", ::libraryPhoto)
+        ?.distinctBy { it.source to it.path }
     fun favList(): Set<String> {
         return try {
             val arr = JSONObject(getStr("/api/fav/list") ?: return emptySet()).optJSONArray("items") ?: return emptySet()

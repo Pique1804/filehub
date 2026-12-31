@@ -197,8 +197,12 @@ private fun TrashContents(source: String, onClose: () -> Unit, onChanged: () -> 
         title = { Text(appString(if (single == null) R.string.file_ui_trash_empty_title else R.string.trash_delete_title),
             fontFamily = Golos, fontWeight = FontWeight.Bold) },
         text = {
-            Text(if (single == null) appString(R.string.file_ui_trash_empty_warning)
-                else appString(R.string.trash_delete_warning, single.name), fontFamily = Golos)
+            val message = if (single == null) appString(R.string.file_ui_trash_empty_warning, source)
+            else {
+                val location = source + "/" + single.origPath.ifBlank { single.name }.trimStart('/')
+                appString(if (single.isDir) R.string.trash_delete_folder else R.string.trash_delete_warning, location)
+            }
+            Text(message, fontFamily = Golos)
         },
         confirmButton = {
             TextButton(enabled = enabled, onClick = {
