@@ -16,13 +16,17 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.imageLoader
@@ -132,8 +136,20 @@ internal fun StoryVideo(
     var aspect by remember { mutableFloatStateOf(1f) }
     var rendered by remember { mutableStateOf(false) }
     val player = remember {
+        // A missing file stays missing until the user retries. Don't spend most
+        // of a short story repeating the same request for a permanent error.
+        val policy = object : DefaultLoadErrorHandlingPolicy(1) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val http = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
+                return when (http?.responseCode) {
+                    400, 401, 403, 404, 410, 416 -> C.TIME_UNSET
+                    else -> super.getRetryDelayMsFor(loadErrorInfo)
+                }
+            }
+        }
         ExoPlayer.Builder(ctx)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(Net.client)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(Net.client))
+                .setLoadErrorHandlingPolicy(policy))
             .build()
     }
     DisposableEffect(player) {
