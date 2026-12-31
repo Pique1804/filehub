@@ -120,10 +120,6 @@
     <string name="file_ui_version_saved">Saved version</string>
     <string name="file_ui_version_restore_failed">Could not restore the version</string>
     <string name="file_ui_version_restore">Restore this version</string>
-    <plurals name="file_ui_download_started">
-        <item quantity="one">Started downloading %d file</item>
-        <item quantity="other">Started downloading %d files</item>
-    </plurals>
     <plurals name="file_ui_trash_confirmation_count">
         <item quantity="one">Move %d item to Trash?</item>
         <item quantity="other">Move %d items to Trash?</item>

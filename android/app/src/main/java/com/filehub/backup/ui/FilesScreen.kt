@@ -198,7 +198,7 @@ internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
     var hitImage by remember { mutableStateOf<FileHit?>(null) }
     var hitText by remember { mutableStateOf<FileHit?>(null) }
     var hitDoc by remember { mutableStateOf<FileHit?>(null) }
-    var playVideo by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) } // (source, fullPath, name)
+    var playVideo by rememberSaveable { mutableStateOf<List<String>?>(null) } // (source, fullPath, name)
     var showTrash by remember { mutableStateOf(false) }
     // Recent files open in place like a normal folder.
     var virtual by remember { mutableStateOf<String?>(null) } // null | "recents"

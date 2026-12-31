@@ -6,6 +6,7 @@
     <string name="save_queued">В очереди</string>
     <string name="save_close">Закрыть</string>
     <string name="save_progress">%1$d%%</string>
-    <string name="save_bytes">Получено %1$d байт</string>
+    <string name="save_bytes">Получено %1$s</string>
+    <string name="save_count">Сохранено %1$d из %2$d</string>
     <string name="save_no_space">Недостаточно места на устройстве</string>
 </resources>

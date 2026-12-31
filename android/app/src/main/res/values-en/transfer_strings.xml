@@ -47,7 +47,6 @@
     <string name="transfer_ui_download_no_folder">Could not access the folder</string>
     <string name="transfer_ui_download_saved_path">Saved: %1$s</string>
     <string name="transfer_ui_download_failed">Could not download the file</string>
-    <string name="transfer_ui_download_error_detail">Error: %1$s</string>
     <string name="transfer_ui_share_open_failed">Could not open %1$s</string>
     <string name="transfer_ui_share_empty">Empty file: %1$s</string>
     <string name="transfer_ui_share_account_changed">The account changed</string>

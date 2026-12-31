@@ -120,12 +120,6 @@
     <string name="file_ui_version_saved">Сохранённая версия</string>
     <string name="file_ui_version_restore_failed">Не удалось восстановить версию</string>
     <string name="file_ui_version_restore">Восстановить эту версию</string>
-    <plurals name="file_ui_download_started">
-        <item quantity="one">Начато скачивание %d файла</item>
-        <item quantity="few">Начато скачивание %d файлов</item>
-        <item quantity="many">Начато скачивание %d файлов</item>
-        <item quantity="other">Начато скачивание %d файла</item>
-    </plurals>
     <plurals name="file_ui_trash_confirmation_count">
         <item quantity="one">Переместить %d элемент в корзину?</item>
         <item quantity="few">Переместить %d элемента в корзину?</item>

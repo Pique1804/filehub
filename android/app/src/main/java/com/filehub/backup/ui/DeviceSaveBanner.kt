@@ -13,13 +13,15 @@ import com.filehub.backup.DeviceSave
 import com.filehub.backup.R
 import com.filehub.backup.SaveQueue
 import com.filehub.backup.SaveStatus
+import com.filehub.backup.localizedSize
 
 @Composable
 internal fun DeviceSaveBanner(queue: SaveQueue) {
     val state by queue.status.collectAsStateWithLifecycle()
     if (state.rows.isEmpty()) return
     var details by remember(queue) { mutableStateOf(false) }
-    val summary = appString(R.string.save_result_count, state.saved, state.rows.size, state.failed)
+    val summary = if (state.failed == 0) appString(R.string.save_count, state.saved, state.rows.size)
+                  else appString(R.string.save_result_count, state.saved, state.rows.size, state.failed)
     val line = when {
         state.running -> state.current?.name.orEmpty()
         state.failed > 0 -> (state.rows.first { it.result is DeviceSave.Failed }.result as DeviceSave.Failed).reason
@@ -79,6 +81,7 @@ private fun SaveProgress(state: SaveStatus) {
         Text(appString(R.string.save_progress, (100 * fraction).toInt()), style = MaterialTheme.typography.bodySmall)
     } else {
         LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(appString(R.string.save_bytes, state.bytes), style = MaterialTheme.typography.bodySmall)
+        Text(appString(R.string.save_bytes, localizedSize(LocalAppResources.current, state.bytes)),
+            style = MaterialTheme.typography.bodySmall)
     }
 }

@@ -148,6 +148,24 @@ class SaveQueueTest {
         }
     }
 
+    @Test fun resettingAQueueDiscardsPartialDataAndDoesNotStartLaterRows() = runBlocking {
+        val dir = folder()
+        val queue = SaveQueue(context(dir), this)
+        MockWebServer().use { server ->
+            server.start()
+            login(server)
+            server.enqueue(MockResponse().setBody("q".repeat(256 * 1024)).throttleBody(32768, 80, TimeUnit.MILLISECONDS))
+            val files = listOf("first", "second").map { FileBatch.Target("files", it, it) }
+            queue.submit(FileBatch.captureTargets(files)!!)
+            withTimeout(5_000) { queue.status.first { it.bytes in 1 until it.length && it.running } }
+            queue.reset()
+            assertTrue(queue.status.value.rows.isEmpty())
+            withTimeout(5_000) { while (!dir.listFiles().isNullOrEmpty()) delay(40) }
+            assertEquals(2, server.requestCount)
+            assertEquals(SaveStatus(), queue.status.value)
+        }
+    }
+
     @Test fun stoppedActivityResumesWithTheSameCompletedQueue() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         val main = shadowOf(Looper.getMainLooper())

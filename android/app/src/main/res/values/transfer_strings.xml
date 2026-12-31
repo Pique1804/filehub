@@ -47,7 +47,6 @@
     <string name="transfer_ui_download_no_folder">Нет доступа к папке</string>
     <string name="transfer_ui_download_saved_path">Сохранено: %1$s</string>
     <string name="transfer_ui_download_failed">Не удалось скачать файл</string>
-    <string name="transfer_ui_download_error_detail">Ошибка: %1$s</string>
     <string name="transfer_ui_share_open_failed">Не удалось открыть %1$s</string>
     <string name="transfer_ui_share_empty">Пустой файл %1$s</string>
     <string name="transfer_ui_share_account_changed">Учётная запись изменилась</string>
