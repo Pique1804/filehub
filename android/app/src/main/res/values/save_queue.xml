@@ -1,0 +1,11 @@
+<resources>
+    <string name="save_result_count">Сохранено %1$d из %2$d · ошибок %3$d</string>
+    <string name="save_details">Очередь</string>
+    <string name="save_retry_failed">Повторить ошибки (%1$d)</string>
+    <string name="save_dismiss">Скрыть</string>
+    <string name="save_queued">В очереди</string>
+    <string name="save_close">Закрыть</string>
+    <string name="save_progress">%1$d%%</string>
+    <string name="save_bytes">Получено %1$d байт</string>
+    <string name="save_no_space">Недостаточно места на устройстве</string>
+</resources>

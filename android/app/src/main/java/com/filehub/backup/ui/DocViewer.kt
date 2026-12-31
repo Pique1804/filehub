@@ -81,7 +81,7 @@ private class PreviewHttpException(val status: Int) : IOException()
 /** Full-screen document preview. Fetches /api/preview (PDF, or Office→PDF on the
  *  server) and renders the pages natively. Scroll vertically through pages. */
 @Composable
-fun DocViewer(source: String, path: String, name: String, onDownload: () -> Unit, onClose: () -> Unit) {
+internal fun DocViewer(source: String, path: String, name: String, downloads: com.filehub.backup.SaveQueue, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var doc by remember { mutableStateOf<PdfDoc?>(null) }
     var error by remember { mutableStateOf<Exception?>(null) }
@@ -136,8 +136,9 @@ fun DocViewer(source: String, path: String, name: String, onDownload: () -> Unit
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = Golos,
                         modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(10.dp))
-                    DarkRoundButton(Icons.Outlined.Download, appString(R.string.photo_ui_download), onDownload)
+                    DarkRoundButton(Icons.Outlined.Download, appString(R.string.photo_ui_download)) { downloads.single(source, path, name) }
                 }
+                DeviceSaveBanner(downloads)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val d = doc
                     val failure = error

@@ -134,6 +134,7 @@ fun Root(shared: MutableState<List<Uri>>, openDownloads: MutableState<Boolean>) 
 @Composable
 fun MainScaffold(prefs: Prefs, openDownloads: MutableState<Boolean>, onLogout: () -> Unit) {
     val ctx = LocalContext.current
+    val downloads: DeviceDownloads = viewModel(key = "save:" + prefs.accountScope())
     val updates: AppUpdateModel = viewModel()
     val update by updates.state.collectAsState()
     var tab by rememberSaveable { mutableStateOf(0) }
@@ -187,13 +188,14 @@ fun MainScaffold(prefs: Prefs, openDownloads: MutableState<Boolean>, onLogout: (
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
+            DeviceSaveBanner(downloads.queue)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 screenStates.SaveableStateProvider("${prefs.accountScope()}:$tab") {
                     when (tab) {
-                        0 -> PhotosScreen()
-                        1 -> FilesScreen(onOpenDownloads = showDownloads)
+                        0 -> PhotosScreen(downloads.queue)
+                        1 -> FilesScreen(downloads.queue, onOpenDownloads = showDownloads)
                         2 -> VideosScreen(onOpenDownloads = showDownloads)
-                        else -> SettingsScreen(prefs, onLogout, updates::offer)
+                        else -> SettingsScreen(prefs, { downloads.queue.reset(); onLogout() }, updates::offer)
                     }
                 }
             }

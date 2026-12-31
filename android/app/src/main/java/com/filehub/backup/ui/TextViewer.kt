@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 /** Full-screen viewer for plain-text / code / csv / log files (the ones that
  *  weren't openable before). Monospace, selectable, horizontally scrollable. */
 @Composable
-fun TextViewer(source: String, path: String, name: String, onDownload: () -> Unit, onClose: () -> Unit) {
+internal fun TextViewer(source: String, path: String, name: String, downloads: com.filehub.backup.SaveQueue, onClose: () -> Unit) {
     var text by remember(source, path) { mutableStateOf<String?>(null) }
     var loading by remember(source, path) { mutableStateOf(true) }
     var truncated by remember(source, path) { mutableStateOf(false) }
@@ -58,10 +58,11 @@ fun TextViewer(source: String, path: String, name: String, onDownload: () -> Uni
                     Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = Fh.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = Golos)
                     Spacer(Modifier.width(10.dp))
-                    FhRoundButton(onClick = onDownload) {
+                    FhRoundButton(onClick = { downloads.single(source, path, name) }) {
                         Icon(Icons.Outlined.Download, appString(R.string.file_ui_download), tint = Fh.Text2, modifier = Modifier.size(18.dp))
                     }
                 }
+                DeviceSaveBanner(downloads)
                 if (loading) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Fh.Accent)

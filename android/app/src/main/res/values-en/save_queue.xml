@@ -1,0 +1,11 @@
+<resources>
+    <string name="save_result_count">Saved %1$d of %2$d · failed %3$d</string>
+    <string name="save_details">Queue</string>
+    <string name="save_retry_failed">Retry failed (%1$d)</string>
+    <string name="save_dismiss">Dismiss</string>
+    <string name="save_queued">Queued</string>
+    <string name="save_close">Close</string>
+    <string name="save_progress">%1$d%%</string>
+    <string name="save_bytes">Received %1$d bytes</string>
+    <string name="save_no_space">Not enough space on this device</string>
+</resources>

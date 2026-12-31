@@ -157,7 +157,7 @@ private fun GroupedRow(first: Boolean, last: Boolean, content: @Composable () ->
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun FilesScreen(onOpenDownloads: () -> Unit) {
+internal fun FilesScreen(downloads: SaveQueue, onOpenDownloads: () -> Unit) {
     val ctx = LocalContext.current
     val resources = LocalAppResources.current
     val latestResources by rememberUpdatedState(resources)
@@ -225,13 +225,7 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
     fun batchDownload() {
         val batch = selectedBatch(filesOnly = true) ?: return
         sel.clear()
-        scope.launch {
-            batch.execute {
-                Downloader.toDevice(ctx, it.source, it.path, it.name)
-                true
-            }
-            toast(latestResources.getQuantityString(R.plurals.file_ui_download_started, batch.size, batch.size))
-        }
+        downloads.submit(batch)
     }
     fun batchDelete(batch: FileBatch) {
         pendingDelete = null
@@ -578,7 +572,7 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
                     onClose = { sheetItem = null }, onOpenDownloads = onOpenDownloads)
                 if (!e.isDir) SheetAction(appString(R.string.file_ui_download_to_device), Icons.Outlined.Download) {
                     sheetItem = null
-                    scope.launch { toast(withContext(Dispatchers.IO) { Downloader.toDevice(ctx, storage, fullPath, e.name) }) }
+                    downloads.single(storage, fullPath, e.name)
                 }
                 if (!e.isDir && OfflineFolders.covered(ctx, storage, fullPath)) {
                     SheetAction(appString(R.string.offline_folder_title), Icons.Outlined.CloudDone) {
@@ -663,26 +657,18 @@ fun FilesScreen(onOpenDownloads: () -> Unit) {
     }
     viewer?.let { e -> ImageViewer(Api.downloadUrl(source!!, joinPath(path, e.name), inline = true), e.name) { viewer = null } }
     docViewer?.let { e ->
-        DocViewer(source!!, joinPath(path, e.name), e.name,
-            onDownload = { scope.launch { toast(withContext(Dispatchers.IO) { Downloader.toDevice(ctx, source!!, joinPath(path, e.name), e.name) }) } }
-        ) { docViewer = null }
+        DocViewer(source!!, joinPath(path, e.name), e.name, downloads) { docViewer = null }
     }
     textViewer?.let { e ->
-        TextViewer(source!!, joinPath(path, e.name), e.name,
-            onDownload = { scope.launch { toast(withContext(Dispatchers.IO) { Downloader.toDevice(ctx, source!!, joinPath(path, e.name), e.name) }) } }
-        ) { textViewer = null }
+        TextViewer(source!!, joinPath(path, e.name), e.name, downloads) { textViewer = null }
     }
     // viewers opened straight from a search hit (absolute source+path, no navigation)
     hitImage?.let { h -> ImageViewer(Api.downloadUrl(h.source, h.path, inline = true), h.name) { hitImage = null } }
     hitText?.let { h ->
-        TextViewer(h.source, h.path, h.name,
-            onDownload = { scope.launch { toast(withContext(Dispatchers.IO) { Downloader.toDevice(ctx, h.source, h.path, h.name) }) } }
-        ) { hitText = null }
+        TextViewer(h.source, h.path, h.name, downloads) { hitText = null }
     }
     hitDoc?.let { h ->
-        DocViewer(h.source, h.path, h.name,
-            onDownload = { scope.launch { toast(withContext(Dispatchers.IO) { Downloader.toDevice(ctx, h.source, h.path, h.name) }) } }
-        ) { hitDoc = null }
+        DocViewer(h.source, h.path, h.name, downloads) { hitDoc = null }
     }
     playVideo?.let { (s, p, n) ->
         VideoScreen(s, p, n,

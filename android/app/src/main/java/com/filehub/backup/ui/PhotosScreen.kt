@@ -152,7 +152,7 @@ private fun yearsAgoLabel(modTimeSec: Long): String {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun PhotosScreen() {
+internal fun PhotosScreen(downloads: SaveQueue) {
     val ctx = LocalContext.current
     val resources = LocalAppResources.current
     val locale = resources.configuration.locales[0]
@@ -395,7 +395,12 @@ fun PhotosScreen() {
         }
     }
     fun downloadPhotos(ids: Set<String>) {
-        scope.launch {val items=selectedPhotos(ids); withContext(Dispatchers.IO) { for (p in items) Downloader.toDevice(ctx, p.source, p.path, p.name) } }
+        val account = prefs.accountScope()
+        scope.launch {
+            val photos = selectedPhotos(ids)
+            if (account != Prefs(ctx).accountScope()) return@launch
+            FileBatch.captureTargets(photos.map { FileBatch.Target(it.source, it.path, it.name) })?.let(downloads::submit)
+        }
     }
     var pendingDelete by remember { mutableStateOf(emptyList<Photo>()) }
     var pendingMove by remember { mutableStateOf(emptyList<Photo>()) }
