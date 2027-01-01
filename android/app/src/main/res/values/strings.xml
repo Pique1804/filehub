@@ -297,4 +297,12 @@
     <string name="devices_enabled">Отчёты включены</string>
     <string name="devices_disabled">Отчёты выключены</string>
     <string name="devices_send_failed">Отчёт не отправлен. Нужен HTTPS или прямое подключение к серверу в локальной сети.</string>
+    <string name="cleanup_quick_ready">Можно освободить %2$s · файлов %1$d</string>
+    <string name="cleanup_quick_confirm">Проверяем изменения и доступность копий…</string>
+    <string name="cleanup_quick_missing">Быстрая очистка требует обновлённого сервера и свежей копии на другом диске.</string>
+    <string name="cleanup_quick_help">Здесь только файлы, проверенные на телефоне, сервере и в отдельном бэкапе. При автозагрузке список готовится на зарядке в безлимитной сети.</string>
+    <string name="cleanup_quick_prepare">Подготовить сейчас</string>
+    <string name="cleanup_quick_progress">Проверено %1$d из %2$d</string>
+    <string name="cleanup_full_check">Полная сверка без требования второй копии</string>
+    <string name="cleanup_full_notice">Полная сверка может занять несколько минут. Для удаления достаточно одной проверенной копии на сервере.</string>
 </resources>

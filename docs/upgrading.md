@@ -25,21 +25,21 @@ sudo python3 server/scripts/publish-android.py \
 Android предложит обновление при следующей проверке. Администратор размещает
 APK из того же выпуска. Пользователям Android достаточно доступа к своему FileHub.
 
-## С официального Linux-пакета 1.40.32 на 1.40.33
+## С официального Linux-пакета 1.40.33 на 1.40.34
 
-Этот путь рассчитан на стандартную установку Linux с сервером 1.40.32 и
-подписанным APK 1.40.32 (код 81). Если вы меняли сервер или отдельно обновляли
+Этот путь рассчитан на стандартную установку Linux с сервером 1.40.33 и
+подписанным APK 1.40.33 (код 82). Если вы меняли сервер или отдельно обновляли
 раздаваемый APK, проверка остановится. Для Compose используйте [отдельное руководство](compose.md).
 
-Скачайте архив Linux x86-64 и его файл SHA-256 из [выпуска 1.40.33](https://github.com/Pique1804/filehub/releases/tag/v1.40.33).
+Скачайте архив Linux x86-64 и его файл SHA-256 из [выпуска 1.40.34](https://github.com/Pique1804/filehub/releases/tag/v1.40.34).
 В новой папке проверьте архив и запустите предварительную проверку.
 
 ```sh
-sha256sum --check filehub-1.40.33-linux-amd64-installer.tar.gz.sha256
-tar -xzf filehub-1.40.33-linux-amd64-installer.tar.gz
+sha256sum --check filehub-1.40.34-linux-amd64-installer.tar.gz.sha256
+tar -xzf filehub-1.40.34-linux-amd64-installer.tar.gz
 cd filehub
 sudo install -d -m 0700 /var/lib/filehub-upgrades
-sudo ./install.sh --upgrade plan --backup /var/lib/filehub-upgrades/before-1.40.33
+sudo ./install.sh --upgrade plan --backup /var/lib/filehub-upgrades/before-1.40.34
 ```
 
 Проверьте запас места и дождитесь завершения активных передач. Команда ниже
@@ -48,7 +48,7 @@ sudo ./install.sh --upgrade plan --backup /var/lib/filehub-upgrades/before-1.40.
 `--name` в обе команды.
 
 ```sh
-sudo ./install.sh --upgrade apply --backup /var/lib/filehub-upgrades/before-1.40.33
+sudo ./install.sh --upgrade apply --backup /var/lib/filehub-upgrades/before-1.40.34
 ```
 
 После запуска проверьте вход, список файлов и версию APK в веб-интерфейсе.

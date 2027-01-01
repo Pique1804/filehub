@@ -22,6 +22,7 @@ data class BackupHealth(
     val stale: Boolean = false,
     val lastSuccessfulCheck: Long = 0,
     val fileChecks: Boolean = false,
+    val fastCleanup: Boolean = false,
     val previousSettings: Boolean = false,
     val processingPending: Int = 0,
 ) {
@@ -45,6 +46,7 @@ data class BackupHealth(
                 lastSuccessfulCheck = if (managed != null) copy.optLong("completed")
                     else copy.optLong("lastSuccessfulCompleted").takeIf { it > 0 } ?: copy.optLong("completed"),
                 fileChecks = managed?.optBoolean("fileChecks") == true,
+                fastCleanup = response.optBoolean("fastCleanup"),
                 previousSettings = managed?.optBoolean("previousSettings") == true,
                 processingPending = response.optInt("processingPending"),
             )

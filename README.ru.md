@@ -14,7 +14,7 @@
 
 ## Установка FileHub
 
-**1.40.33** · [Установщик Linux x86-64](https://github.com/Pique1804/filehub/releases/download/v1.40.33/filehub-1.40.33-linux-amd64-installer.tar.gz) · [Контрольная сумма SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.33/filehub-1.40.33-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.33/filehub-1.40.33.apk) · [Описание выпуска](https://github.com/Pique1804/filehub/releases/tag/v1.40.33)
+**1.40.34** · [Установщик Linux x86-64](https://github.com/Pique1804/filehub/releases/download/v1.40.34/filehub-1.40.34-linux-amd64-installer.tar.gz) · [Контрольная сумма SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.34/filehub-1.40.34-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.34/filehub-1.40.34.apk) · [Описание выпуска](https://github.com/Pique1804/filehub/releases/tag/v1.40.34)
 
 Если Android-приложение уже установлено, откройте **Настройки → Приложение → Проверить обновление**.
 
@@ -35,7 +35,7 @@ curl -fsSL https://github.com/Pique1804/filehub/releases/latest/download/install
 | --- | --- |
 | Сервер Linux | Установка 1.40.22–1.40.26 проверена на Debian 12 x86‑64 с systemd. Установщик рассчитан также на Ubuntu 24.04 x86‑64. |
 | Proxmox LXC | FileHub работает в контейнере. [Физические диски подключаются через узел Proxmox](docs/installation.md#отдельный-диск-или-подключённая-папка). |
-| Docker Compose | [Инструкция](docs/compose.md) использует пакет 1.40.33 (есть готовый профиль Caddy HTTPS). Приёмка Compose пройдена с 1.40.20. |
+| Docker Compose | [Инструкция](docs/compose.md) использует пакет 1.40.34 (есть готовый профиль Caddy HTTPS). Приёмка Compose пройдена с 1.40.20. |
 | Windows, macOS и Linux | Файлы, фото и видео в браузере. Доступ к файлам по WebDAV. |
 | Android 8.0 и новее | Подписанный APK, резервное копирование фото, файлы и серии офлайн. |
 | iPhone и iPad | Откройте адрес своего FileHub в Safari для доступа к файлам и фотоленте. |
@@ -193,7 +193,7 @@ OpenStreetMap. При включении TMDB FileHub передаёт назв�
 
 1. Установите сервер по [инструкции для Linux](docs/installation.md) и выберите папку для тестовых файлов.
 2. Подключите Android-приложение к FileHub по доверенному HTTPS. Выберите альбом с одним тестовым видео, укажите папку назначения и запустите бэкап.
-3. На экране очистки телефона посмотрите результат свежей сверки SHA‑256. Видео можно оставить на телефоне.
+3. Для проверки новой загрузки до следующего резервного копирования выберите «Полная сверка» на экране очистки. Видео можно оставить на телефоне.
 4. Скачайте оригинал из раздела «Файлы» и сравните его SHA‑256 с исходным видео. В Windows для обоих файлов подойдёт `Get-FileHash -Algorithm SHA256`.
 
 ## Доступ и резервные копии

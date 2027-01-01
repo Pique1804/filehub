@@ -42,6 +42,7 @@ object FreeSpace {
         val excluded: Map<Exclusion, Int> = emptyMap(),
         // Keep a stable scan while this dialog is open. Only fresh verification can promote a candidate.
         val pending: List<Candidate> = emptyList(),
+        val fast: Boolean = false,
     ) {
         internal fun nextPage() = pending.take(MAX_PER_CONFIRMATION)
 
@@ -138,6 +139,7 @@ object FreeSpace {
     suspend fun confirmedUris(ctx: Context, review: Review, selected: Set<String>, protection: Protection): List<Uri> {
         val prefs = Prefs(ctx)
         if (Net.cleanupVerificationServer(ctx) == null || !sameScope(ctx, review) || !review.available || selected.isEmpty()) return emptyList()
+        if (review.fast) return QuickCleanup.confirm(ctx, review, selected, protection)
         val now = System.currentTimeMillis() / 1000
         val candidates = review.exactSelection(selected, protection, now)
         if (candidates.isEmpty()) return emptyList()

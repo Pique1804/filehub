@@ -636,6 +636,8 @@ func main() {
 		mux.HandleFunc("/api/admin/backup/run", requireAdminMutation(backups.run))
 		mux.HandleFunc("/api/backup/health", requireAuth(backups.health))
 		mux.HandleFunc("/api/backup/copies", requireAuthMutation(backups.checkCopies))
+		mux.HandleFunc("/api/backup/cleanup/prepare", requireBrowseMutation(backups.cleanup(true)))
+		mux.HandleFunc("/api/backup/cleanup/confirm", requireBrowseMutation(backups.cleanup(false)))
 		go backups.schedule()
 		if backups.legacyEnabled() {
 			go backupSweep(backups.legacyEnabled)

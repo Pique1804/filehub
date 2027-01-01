@@ -156,6 +156,9 @@ func replacePhoto(source, path, output, operation string) error {
 	if !ok {
 		return os.ErrInvalid
 	}
+	if cleanupHeld(original) {
+		return os.ErrPermission
+	}
 	_, saved, err := capturePhotoVersion(source, path, operation)
 	if err != nil {
 		return err

@@ -289,4 +289,12 @@
     <string name="devices_enabled">Reports enabled</string>
     <string name="devices_disabled">Reports disabled</string>
     <string name="devices_send_failed">Report not sent. Use HTTPS or a direct local network connection to the server.</string>
+    <string name="cleanup_quick_ready">Ready to free up space · %1$d files · %2$s</string>
+    <string name="cleanup_quick_confirm">Checking for changes and available copies…</string>
+    <string name="cleanup_quick_missing">Quick cleanup needs an updated server and a recent backup on a separate volume.</string>
+    <string name="cleanup_quick_help">Only files checked on the phone, server and separate backup appear here. Auto-upload prepares this list while charging on an unmetered network.</string>
+    <string name="cleanup_quick_prepare">Prepare now</string>
+    <string name="cleanup_quick_progress">Checked %1$d of %2$d</string>
+    <string name="cleanup_full_check">Full check without requiring a second copy</string>
+    <string name="cleanup_full_notice">Full verification may take several minutes. One verified server copy is sufficient for deletion in this mode.</string>
 </resources>

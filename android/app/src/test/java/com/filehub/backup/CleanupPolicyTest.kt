@@ -104,4 +104,35 @@ class CleanupPolicyTest {
             assertEquals(2, ledger.history("fixture").size)
         }
     }
+
+    private fun prepared(): FreeSpace.Candidate = candidate(item(1).copy(
+        generation = 8, volumeVersion = "primary:v1")).copy(independentCopy = BackupCopyState.Confirmed)
+
+    @Test fun quickSelectionRequiresExactGenerationAndSecondCopy() {
+        val c = prepared()
+        fun matches(current: FreeSpace.Candidate, old: FreeSpace.Candidate = c) =
+            QuickCleanup.unchanged(listOf(old), listOf(current), FreeSpace.Protection(), now)
+        assertTrue(matches(c))
+        assertTrue(!matches(c.copy(item = c.item.copy(generation = 9))))
+        assertTrue(!matches(c.copy(item = c.item.copy(volumeVersion = "primary:v2"))))
+        assertTrue(!matches(c.copy(item = c.item.copy(favorite = true))))
+        assertTrue(!matches(c.copy(receipt = c.receipt.copy(remotePath = "changed"))))
+        assertTrue(!matches(c.copy(receipt = c.receipt.copy(sha256 = "b".repeat(64)))))
+        assertTrue(!matches(c, c.copy(independentCopy = BackupCopyState.Unknown)))
+        assertTrue(!QuickCleanup.unchanged(listOf(c), emptyList(), FreeSpace.Protection(), now))
+    }
+
+    @Test fun quickCachePersistsOnlyScopedFreshResults() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val c = prepared()
+        CleanupCache(ctx).use { it.save("one", listOf(c), now) }
+        CleanupCache(ctx).use {
+            assertEquals(QuickCleanup.stamp(c), it.load("one", now)[c.receipt.key])
+            assertTrue(it.load("two", now).isEmpty())
+            assertTrue(it.load("one", now - 1).isEmpty())
+            assertTrue(it.load("one", now + QuickCleanup.TTL + 1).isEmpty())
+            it.forget("one", setOf(c.receipt.key))
+            assertTrue(it.load("one", now).isEmpty())
+        }
+    }
 }

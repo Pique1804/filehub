@@ -39,6 +39,8 @@ import com.filehub.backup.BackupHealth
 import com.filehub.backup.DeviceReports
 import com.filehub.backup.Prefs
 import com.filehub.backup.FreeSpace
+import com.filehub.backup.QuickCleanup
+import kotlinx.coroutines.CancellationException
 import com.filehub.backup.Net
 import com.filehub.backup.R
 import com.filehub.backup.localizedSize
@@ -84,12 +86,40 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
         pendingCount = 0
     }
 
+    var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val session = remember { Net.captureProfileSession() }
     LaunchedEffect(Unit) {
-        val status = withContext(Dispatchers.IO) {
+        review = withContext(Dispatchers.IO) { QuickCleanup.review(ctx) }
+    }
+    LaunchedEffect(session) {
+        health = withContext(Dispatchers.IO + (session ?: return@LaunchedEffect)) {
             runCatching { Api.backupHealth() }.getOrDefault(BackupHealth())
         }
-        health = status
-        review = withContext(Dispatchers.IO) { FreeSpace.review(ctx, status.fileChecks) }
+    }
+
+    fun prepare(full: Boolean) {
+        val current = review ?: return
+        if (busy || loadingMore || session == null) return
+        loadingMore = true
+        selected = emptySet()
+        progress = null
+        message = null
+        scope.launch {
+            try {
+                review = withContext(Dispatchers.IO + session) {
+                    if (full) FreeSpace.review(ctx, health?.fileChecks == true)
+                    else {
+                        val ok = QuickCleanup.prepare(ctx, current.scope, false) { done, total ->
+                            progress = done to total
+                        }
+                        if (!ok) message = R.string.cleanup_fresh_unavailable
+                        QuickCleanup.review(ctx)
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = R.string.cleanup_fresh_unavailable }
+            finally { progress = null; loadingMore = false }
+        }
     }
 
     fun checkMore() {
@@ -100,7 +130,7 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
         message = null
         scope.launch {
             try {
-                val next = withContext(Dispatchers.IO) { FreeSpace.reviewMore(ctx, fileChecks, current) }
+                val next = withContext(Dispatchers.IO + (session ?: return@launch)) { FreeSpace.reviewMore(ctx, fileChecks, current) }
                 if (review !== current) return@launch
                 if (!FreeSpace.sameScope(ctx, current)) {
                     review = current.copy(verified = emptyList(), pending = emptyList(), available = false)
@@ -117,13 +147,13 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
 
     fun continueCleanup() {
         val checked = review ?: return
-        if (Build.VERSION.SDK_INT < 30 || busy || loadingMore || selected.isEmpty()) return
+        if (session == null || Build.VERSION.SDK_INT < 30 || busy || loadingMore || selected.isEmpty()) return
         val chosen = selected
         val options = protection
         busy = true
         scope.launch {
-            message = R.string.cleanup_rechecking
-            val uris = withContext(Dispatchers.IO) { FreeSpace.confirmedUris(ctx, checked, chosen, options) }
+            message = if (checked.fast) R.string.cleanup_quick_confirm else R.string.cleanup_rechecking
+            val uris = withContext(Dispatchers.IO + session) { FreeSpace.confirmedUris(ctx, checked, chosen, options) }
             if (uris.isEmpty() || Net.cleanupVerificationServer(ctx) == null || !FreeSpace.sameScope(ctx, checked)) {
                 busy = false
                 review = checked.copy(verified = emptyList(), available = false)
@@ -146,7 +176,7 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
     val result = review
     val reviewedAlbums = remember { Prefs(ctx).selectedAlbums }
     LaunchedEffect(result) {
-        if (result?.available == true && health?.fileChecks == true && Prefs(ctx).deviceReports && FreeSpace.sameScope(ctx, result)) {
+        if (result?.available == true && !result.fast && health?.fileChecks == true && Prefs(ctx).deviceReports && FreeSpace.sameScope(ctx, result)) {
             val sample = DeviceReports.sample(result.verified.filter {
                 reviewedAlbums.isEmpty() || it.item.album in reviewedAlbums
             }.map { it.independentCopy })
@@ -158,7 +188,8 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
     val albums = remember(verified) { verified.map { it.item.album }.distinct().sorted() }
     val selectable = remember(result, protection, now) { result?.selectable(protection, now).orEmpty() }
     val selection = selectable.filter { it.receipt.key in selected }
-    val controlsEnabled = !busy && !loadingMore && result?.available == true && Build.VERSION.SDK_INT >= 30
+    val checkedFast = result?.fast == true
+    val controlsEnabled = session != null && (!checkedFast || health?.fastCleanup == true) && !busy && !loadingMore && result?.available == true && Build.VERSION.SDK_INT >= 30
     val resources = LocalAppResources.current
 
     fun protect(options: FreeSpace.Protection) {
@@ -172,26 +203,59 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
         title = { Text(appString(R.string.cleanup_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!checkedFast && result != null) {
+                    Text(appString(R.string.cleanup_full_notice), style = MaterialTheme.typography.bodySmall)
+                }
                 if (verified.isNotEmpty()) {
                     Text(appString(R.string.cleanup_selected_summary, selection.size,
                         localizedSize(resources, selection.sumOf { it.item.size })), style = MaterialTheme.typography.titleSmall)
                 }
+                message?.let { Text(appString(it), style = MaterialTheme.typography.bodySmall) }
                 LazyColumn(
                     Modifier.fillMaxWidth().heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
+                    if (verified.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
+                        item {
+                            val allSelected = selection.size == minOf(selectable.size, FreeSpace.MAX_PER_CONFIRMATION)
+                            if (selectable.size > FreeSpace.MAX_PER_CONFIRMATION) {
+                                Text(appString(R.string.cleanup_selection_limit, FreeSpace.MAX_PER_CONFIRMATION))
+                            }
+                            TextButton(enabled = controlsEnabled && selectable.isNotEmpty(), onClick = {
+                                selected = if (allSelected) emptySet() else result?.selectEligible(selected, protection, now).orEmpty()
+                            }) {
+                                Text(appString(if (allSelected && selection.isNotEmpty()) R.string.cleanup_clear_selection else R.string.cleanup_select_available))
+                            }
+                        }
+                    }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             BackupHealthSummary(health)
                             if (Net.cleanupVerificationServer(ctx) == null) Text(appString(R.string.cleanup_requires_https))
                             else if (result == null) Text(appString(R.string.cleanup_checking))
                             else {
-                                Text(appString(R.string.cleanup_receipt_count, result.uploaded))
-                                Text(appString(R.string.cleanup_verified_count, verified.size))
+                                if (!result.fast) Text(appString(R.string.cleanup_receipt_count, result.uploaded))
+                                if (result.fast) {
+                                    Text(appString(R.string.cleanup_quick_ready, selectable.size,
+                                        localizedSize(resources, selectable.sumOf { it.item.size })),
+                                        style = MaterialTheme.typography.titleSmall)
+                                    Text(appString(if (health?.fastCleanup == false) R.string.cleanup_quick_missing
+                                        else R.string.cleanup_quick_help), style = MaterialTheme.typography.bodySmall)
+                                    if (loadingMore) {
+                                        val count = progress
+                                        Text(if (count == null) appString(R.string.cleanup_checking)
+                                            else appString(R.string.cleanup_quick_progress, count.first, count.second))
+                                    } else if (Build.VERSION.SDK_INT >= 30 && !busy) {
+                                        if (health?.fastCleanup == true && (result.uploaded > verified.size || !result.available)) {
+                                            TextButton(onClick = { prepare(false) }) { Text(appString(R.string.cleanup_quick_prepare)) }
+                                        }
+                                        TextButton(onClick = { prepare(true) }) { Text(appString(R.string.cleanup_full_check)) }
+                                    }
+                                } else Text(appString(R.string.cleanup_verified_count, verified.size))
                                 val copies = verified.count { it.independentCopy == BackupCopyState.Confirmed }
-                                Text(appString(R.string.cleanup_separate_count, copies))
+                                if (!result.fast) Text(appString(R.string.cleanup_separate_count, copies))
                                 if (!result.available) Text(appString(R.string.cleanup_fresh_unavailable))
-                                else if (verified.isEmpty() && result.pending.isEmpty()) Text(appString(R.string.cleanup_empty))
+                                else if (!result.fast && verified.isEmpty() && result.pending.isEmpty()) Text(appString(R.string.cleanup_empty))
                                 if (result.available && result.pending.isNotEmpty()) {
                                     if (loadingMore) Text(appString(R.string.cleanup_checking))
                                     else TextButton(enabled = !busy, onClick = ::checkMore) {
@@ -207,7 +271,7 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
                                 }
                             }
                             if (Build.VERSION.SDK_INT < 30) Text(appString(R.string.cleanup_minimum_android))
-                            message?.let { Text(appString(it)) }
+
                         }
                     }
                     if (verified.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
@@ -229,17 +293,6 @@ internal fun CleanupBackupDialog(onClose: () -> Unit, onDeleted: (Int) -> Unit) 
                                     val retained = if (keep) protection.albums + album else protection.albums - album
                                     protect(protection.copy(albums = retained))
                                 }
-                            }
-                        }
-                        item {
-                            val allSelected = selection.size == minOf(selectable.size, FreeSpace.MAX_PER_CONFIRMATION)
-                            if (selectable.size > FreeSpace.MAX_PER_CONFIRMATION) {
-                                Text(appString(R.string.cleanup_selection_limit, FreeSpace.MAX_PER_CONFIRMATION))
-                            }
-                            TextButton(enabled = controlsEnabled && selectable.isNotEmpty(), onClick = {
-                                selected = if (allSelected) emptySet() else result?.selectEligible(selected, protection, now).orEmpty()
-                            }) {
-                                Text(appString(if (allSelected && selection.isNotEmpty()) R.string.cleanup_clear_selection else R.string.cleanup_select_available))
                             }
                         }
                     }

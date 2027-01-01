@@ -16,6 +16,9 @@ func moveFileReferences(source, old, destSource, dest string) error {
 	if !ok || !destOK || from == root || to == destRoot {
 		return os.ErrInvalid
 	}
+	if cleanupHeld(from) || cleanupHeld(to) {
+		return os.ErrPermission
+	}
 	if from == to {
 		return nil
 	}
@@ -44,6 +47,9 @@ func deleteFileToTrashRecord(source, rel string) (trashMeta, error) {
 	full, root, ok := resolveItem(source, rel)
 	if !ok || full == root {
 		return trashMeta{}, os.ErrInvalid
+	}
+	if cleanupHeld(full) {
+		return trashMeta{}, os.ErrPermission
 	}
 	d, err := openInternalDir(root, trashName, true)
 	if err != nil {

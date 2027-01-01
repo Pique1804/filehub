@@ -34,6 +34,10 @@ live databases and personal media out of the report.
   direct HTTP connection to a private IPv4 address on the same trusted home
   network. Home HTTP relies on the LAN being trusted. Preserve `(source, path)` identities.
 
+Quick cleanup reuses recent SHA-256 checks and compares file identities at
+confirmation. Silent corruption or changes that bypass MediaStore between
+checks may go undetected. See [cleanup limits](docs/cleanup.md).
+
 ## Releases
 
 Source inspection does not establish release readiness. Native changes require

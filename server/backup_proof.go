@@ -51,6 +51,10 @@ func (b *managedBackup) health(w http.ResponseWriter, r *http.Request) {
 		status["managedCopy"] = managed
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if evidence := b.cleanupEvidence(); evidence != nil {
+		status["fastCleanup"] = true
+		evidence.close()
+	}
 	writeJSON(w, status)
 }
 

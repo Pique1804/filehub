@@ -442,7 +442,7 @@ func (f *davFile) Close() error {
 			f.recoverFinderReplacementLocked()
 			return
 		}
-		if !davCanWrite(f.ctx, f.source, f.rel) {
+		if cleanupHeld(f.full) || !davCanWrite(f.ctx, f.source, f.rel) {
 			f.result = os.ErrPermission
 			return
 		}

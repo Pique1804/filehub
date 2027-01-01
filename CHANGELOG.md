@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.40.34
+
+- Android 11 and later can prepare phone cleanup during charging on an unmetered network after auto-upload. Open the list from local storage or choose Prepare now.
+- Quick cleanup requires verified file contents on a separate volume. FileHub checks up to 500 selected revisions in one request before the Android prompt. Use Full check explicitly for single-copy verification.
+- Upgrade the official Linux and Android 1.40.33 pair together. See [cleanup requirements](docs/cleanup.md) before enabling quick cleanup.
+
 ## 1.40.33
 
 - The Linux installer supports upgrading the official 1.40.32 server and Android package together.

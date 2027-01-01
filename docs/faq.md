@@ -111,6 +111,8 @@ Connect to FileHub over HTTPS. In **Settings**, allow access to photos, select t
 
 **What happens when I free space on my phone?**
 
+Quick cleanup loads a prepared list. Auto-upload prepares it on an unmetered connection while charging. Each item requires matching content in a separate backup. Tap **Prepare now** to check new files. **Full check** reads the contents again and requires only the server copy. [Limits and freshness](cleanup.md).
+
 In the Android cleanup screen, FileHub shows candidates after matching the server receipt and verifying the original with SHA-256. Review the list, select individual items and confirm in Android. Cancel to keep the originals. The verification needs HTTPS or a direct connection to a private IPv4 server on the same trusted local network. Keep a separate backup of anything you plan to remove locally. [Backup and verification details](../SECURITY.md).
 
 ## Accounts, links and WebDAV

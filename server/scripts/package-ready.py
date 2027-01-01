@@ -134,7 +134,7 @@ def main():
     for path in (repo/'docs').rglob('*'):
         if path.is_file() and path.suffix in ('.png','.jpg','.svg','.txt','.mp4') and not path.is_symlink():
             files[str(path.relative_to(repo))]=path.read_bytes()
-    for script in ('install-ready.sh', 'upgrade-installed.py', 'upgrade-ready.py', 'rollback-retention.py', 'publish-android.py'):
+    for script in ('cleanup-report.py', 'install-ready.sh', 'upgrade-installed.py', 'upgrade-ready.py', 'rollback-retention.py', 'publish-android.py'):
         leaf = 'server/scripts/' + script
         files[leaf] = (repo/leaf).read_bytes()
     if args.host_tools_signing_key or args.host_tools_signature:

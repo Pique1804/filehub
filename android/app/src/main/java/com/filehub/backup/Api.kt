@@ -543,6 +543,22 @@ object Api {
         return Request.Builder().url(Net.url("/api/backup/$action")).post(body).build()
     }
 
+    internal suspend fun cleanupKeys(source: String, receipts: List<BackupLedger.Receipt>,
+                                     server: String, confirm: Boolean): Set<String>? {
+        val action = if (confirm) "cleanup/confirm" else "cleanup/prepare"
+        val request = backupRequest(action, source, receipts)
+        if (request.url.toString() != "$server/api/backup/$action") return null
+        return ResumableUploader.execute(request).use { response ->
+            if (!response.isSuccessful || response.request.url != request.url ||
+                (request.url.isHttps && response.handshake == null)) return null
+            val reply = JSONObject(response.body?.string() ?: return null)
+            if (reply.getString("action") != action) return null
+            val keys = reply.getJSONArray("confirmed")
+            val result = (0 until keys.length()).map { keys.getString(it) }.toSet()
+            if (result.size != keys.length() || !receipts.map { it.key }.containsAll(result)) null else result
+        }
+    }
+
     suspend fun reconcile(source: String,receipts: List<BackupLedger.Receipt>,verificationServer: String? = null): Map<String,ReceiptCheck>? = try {
         val request = backupRequest("reconcile", source, receipts)
         if (verificationServer != null && request.url.toString() != "$verificationServer/api/backup/reconcile") null

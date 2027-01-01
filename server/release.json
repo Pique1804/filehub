@@ -1,10 +1,9 @@
 {
-  "version": "1.40.33",
-  "androidVersion": "1.40.33",
+  "version": "1.40.34",
+  "androidVersion": "1.40.34",
   "releaseDate": "2027-01-01",
   "changes": [
-    "View On this day with animated transitions, pause and swipe gestures. Keep the current photo when the timeline refreshes.",
-    "Track device downloads and retry only failed items.",
-    "Confirm permanent deletion and keep partial search results visible when an index is unavailable."
+    "Prepare phone cleanup while charging on an unmetered connection.",
+    "Check selected revisions in one request before Android confirmation. Quick cleanup requires a verified independent backup."
   ]
 }

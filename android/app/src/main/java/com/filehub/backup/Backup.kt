@@ -111,6 +111,6 @@ object Backup {
         if(on){
             val req=PeriodicWorkRequestBuilder<BackupTriggerWorker>(p.intervalMin.coerceAtLeast(15),TimeUnit.MINUTES).setConstraints(constraints(p)).build()
             wm.enqueueUniquePeriodicWork(PERIODIC,ExistingPeriodicWorkPolicy.UPDATE,req);MediaWatchJob.schedule(ctx)
-        }else{wm.cancelUniqueWork(PERIODIC);MediaWatchJob.cancel(ctx);stop(ctx)}
+        }else{wm.cancelUniqueWork(CleanupWorker.NAME);wm.cancelUniqueWork(PERIODIC);MediaWatchJob.cancel(ctx);stop(ctx)}
     }
 }

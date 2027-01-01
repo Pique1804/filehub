@@ -277,6 +277,7 @@ class BackupWorker(ctx: android.content.Context, params: WorkerParameters) : Cor
             synchronized(monitor){finalPhase=p.status}
             publish()
             Backup.acknowledge(ctx,completedGeneration)
+            if (p.auto && !networkLost.get()) CleanupWorker.schedule(ctx)
             if (p.deviceReports && !networkLost.get()) {
                 val counts = if (DeviceReports.canRead(ctx)) DeviceReports.count(scanned, remaining, retryKeys) else DeviceCounts()
                 DeviceReports.report(ctx, scope, scannedAlbums, counts, synced = true)

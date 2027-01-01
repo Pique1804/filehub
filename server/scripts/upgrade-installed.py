@@ -22,17 +22,17 @@ from apk_signature import verified_apk
 from storage_model import Invalid, Storage, legacy_config
 
 SUPPORTED_INSTALLATIONS = {
-    ("1.40.32", 81): "7c2c6e1a627a814d04db91c4959e623ea7178f13e7aeb3da03cc99dab293b5a6",
+    ("1.40.33", 82): "7c2c6e1a627a814d04db91c4959e623ea7178f13e7aeb3da03cc99dab293b5a6",
 }
-NEW_VERSION = "1.40.33"
-NEW_APP_VERSION = "1.40.33"
-NEW_APP_CODE = 82
+NEW_VERSION = "1.40.34"
+NEW_APP_VERSION = "1.40.34"
+NEW_APP_CODE = 83
 
 
 def check_installed_pair(old_app, binary):
     expected = SUPPORTED_INSTALLATIONS.get((old_app.get("versionName"), old_app.get("versionCode")))
     if expected is None or upgrade.sha(binary) != expected:
-        raise upgrade.Refuse("This updater requires the official FileHub Linux 1.40.32 binary and Android 1.40.32")
+        raise upgrade.Refuse("This updater requires the official FileHub Linux 1.40.33 binary and Android 1.40.33")
 
 
 def call(*args):

@@ -15,7 +15,7 @@ space on your phone.
 
 ## Install FileHub
 
-**1.40.33** · [Linux x86-64 installer](https://github.com/Pique1804/filehub/releases/download/v1.40.33/filehub-1.40.33-linux-amd64-installer.tar.gz) · [SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.33/filehub-1.40.33-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.33/filehub-1.40.33.apk) · [Release notes](https://github.com/Pique1804/filehub/releases/tag/v1.40.33)
+**1.40.34** · [Linux x86-64 installer](https://github.com/Pique1804/filehub/releases/download/v1.40.34/filehub-1.40.34-linux-amd64-installer.tar.gz) · [SHA-256](https://github.com/Pique1804/filehub/releases/download/v1.40.34/filehub-1.40.34-linux-amd64-installer.tar.gz.sha256) · [Android APK](https://github.com/Pique1804/filehub/releases/download/v1.40.34/filehub-1.40.34.apk) · [Release notes](https://github.com/Pique1804/filehub/releases/tag/v1.40.34)
 
 Already have the Android app? Open **Settings → App → Check for updates**.
 
@@ -36,7 +36,7 @@ setup wizard. Open it to create your account and choose your folders.
 | --- | --- |
 | Linux server | Debian 12 x86-64 with systemd is the tested install path for 1.40.22–1.40.26. The installer also targets Ubuntu 24.04 x86-64. |
 | Proxmox LXC | Run FileHub in a container and [connect physical drives from the Proxmox host](docs/installation.en.md#connect-a-physical-disk-in-proxmox-lxc). |
-| Docker Compose | The [Compose guide](docs/compose.md) uses 1.40.33 (with an optional Caddy HTTPS profile). Compose acceptance was completed with 1.40.20. |
+| Docker Compose | The [Compose guide](docs/compose.md) uses 1.40.34 (with an optional Caddy HTTPS profile). Compose acceptance was completed with 1.40.20. |
 | Windows, macOS and Linux computers | Open files, photos and videos in your browser, or connect to files over WebDAV. |
 | Android 8.0 or newer | Use the signed APK for photo backup and offline files and episodes. |
 | iPhone and iPad | Open your FileHub address in Safari to browse photos and access files. |
@@ -196,7 +196,7 @@ After setting up the server, use **Download app** in the web sidebar.
 
 1. Follow the [Linux installation guide](docs/installation.en.md) and select a folder for the test files.
 2. Connect to FileHub over trusted HTTPS in the Android app. Select an album containing one test video, set the destination to that folder, and start backup.
-3. Open the phone cleanup screen and check the fresh SHA‑256 verification result. You can leave the video on the phone.
+3. Open phone cleanup. Use **Full check** to check a new upload before the next independent backup. You can leave the video on the phone.
 4. Download the original from **Files** and compare its SHA‑256 with the input video. On Windows, use `Get-FileHash -Algorithm SHA256` for each file.
 
 ## Data and access
