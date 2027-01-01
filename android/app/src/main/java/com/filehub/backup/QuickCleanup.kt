@@ -13,7 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Advisory only. A cached row can never authorize a deletion. */
-internal class CleanupCache(ctx: Context) : SQLiteOpenHelper(ctx, "cleanup.db", null, 1) {
+internal class CleanupCache(ctx: Context) : SQLiteOpenHelper(ctx, "cleanup.db", null, 1), java.io.Closeable {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE ready(scope TEXT, id TEXT, stamp TEXT, checked INTEGER, PRIMARY KEY(scope,id))")
     }

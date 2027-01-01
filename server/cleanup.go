@@ -127,6 +127,7 @@ func (b *managedBackup) cleanupEvidence() *cleanupEvidence {
 type cleanupReport struct {
 	Completed int64
 	Device    uint64
+	Volume    string
 	Hashes    map[string]int64
 }
 
@@ -138,7 +139,10 @@ var lastReport struct {
 
 func readCleanupReport() *cleanupReport {
 	path := os.Getenv("FILEHUB_CLEANUP_REPORT")
-	if path == "" || !filepath.IsAbs(path) {
+	if path == "" {
+		path = "/var/lib/filehub-backup-reports/cleanup.json"
+	}
+	if !filepath.IsAbs(path) {
 		return nil
 	}
 	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
@@ -172,6 +176,17 @@ func readCleanupReport() *cleanupReport {
 		lastReport.id, lastReport.data = id, &next
 	}
 	report := lastReport.data
+	if !filepath.IsAbs(report.Volume) {
+		return nil
+	}
+	volume, err := os.Stat(report.Volume)
+	if err != nil || !volume.IsDir() {
+		return nil
+	}
+	identity, ok := volume.Sys().(*syscall.Stat_t)
+	if !ok || uint64(identity.Dev) != report.Device {
+		return nil
+	}
 	if !freshCleanup(report.Completed) {
 		return nil
 	}

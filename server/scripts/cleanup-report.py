@@ -57,12 +57,12 @@ def publish(base, output, group):
                 or not 0 <= time.time() - completed < 36 * 3600):
             raise ValueError("No current verified backup")
         device, hashes = inventory(base / 'Photos')
-        if not hashes or device != base.stat().st_dev:
+        if not hashes or device != base.stat().st_dev or device != base.parent.stat().st_dev:
             raise ValueError("No eligible independent mirror")
         fd, tmp = tempfile.mkstemp(dir=output.parent)
         try:
             with os.fdopen(fd, 'w') as stream:
-                json.dump(dict(device=device, completed=completed, hashes=hashes), stream)
+                json.dump(dict(device=device, volume=str(base.parent), completed=completed, hashes=hashes), stream)
                 stream.flush()
                 os.fchown(fd, 0, grp.getgrnam(group).gr_gid)
                 os.fchmod(fd, 0o640)
